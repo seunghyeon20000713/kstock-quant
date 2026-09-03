@@ -25,7 +25,7 @@ export default function Home() {
     async function loadDisclosures() {
       try {
         const response = await fetch(
-          "http://localhost:8000/api/v1/disclosures",
+          "http://localhost:8000/api/v1/disclosures/stored",
         );
 
         if (!response.ok) {
