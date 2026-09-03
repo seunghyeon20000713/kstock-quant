@@ -12,5 +12,32 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  backend:
+    build:
+      context: ../backend
+    container_name: kstock-backend
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_HOST: db
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+
+  worker:
+    build:
+      context: ../backend
+    container_name: kstock-worker
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      POSTGRES_HOST: db
+    command: ["sh", "-c", "while true; do python -m jobs.sync_disclosures; sleep 900; done"]
+    depends_on:
+      - db
+
 volumes:
   postgres_data:

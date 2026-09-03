@@ -77,7 +77,7 @@ export default function Home() {
             <p className="mt-2 text-3xl font-bold">
               {loading ? "-" : disclosures.length}
             </p>
-            <p className="mt-2 text-sm text-cyan-400">OpenDART 실시간 조회</p>
+            <p className="mt-2 text-sm text-cyan-400">OpenDART 15분 자동 수집</p>
           </article>
         </section>
 
