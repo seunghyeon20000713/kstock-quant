@@ -21,3 +21,19 @@ class Disclosure(Base):
         default=datetime.now,
         nullable=False,
     )
+
+
+class Stock(Base):
+    __tablename__ = "stocks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(6), unique=True, index=True)
+    corp_code: Mapped[str] = mapped_column(String(8), unique=True, index=True)
+    company: Mapped[str] = mapped_column(String(200), nullable=False)
+    market: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.now,
+        onupdate=datetime.now,
+        nullable=False,
+    )
