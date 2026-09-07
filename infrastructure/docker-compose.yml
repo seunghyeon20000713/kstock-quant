@@ -35,7 +35,8 @@ services:
       - ../.env
     environment:
       POSTGRES_HOST: db
-    command: ["sh", "-c", "while true; do python -m jobs.sync_disclosures; sleep 900; done"]
+      PYTHONUNBUFFERED: "1"
+    command: ["python", "-m", "jobs.worker_loop"]
     depends_on:
       - db
 

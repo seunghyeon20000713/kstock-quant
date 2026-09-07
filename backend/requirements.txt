@@ -4,3 +4,4 @@ httpx
 python-dotenv
 sqlalchemy
 psycopg[binary]
+requests
