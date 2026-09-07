@@ -9,7 +9,9 @@ def get_latest_rankings() -> list[dict]:
     db = SessionLocal()
 
     try:
-        latest_date = db.scalar(select(func.max(StockMetric.measured_at)))
+        latest_date = db.scalar(
+            select(func.max(StockMetric.measured_at))
+        )
 
         if latest_date is None:
             return []
@@ -39,3 +41,16 @@ def get_latest_rankings() -> list[dict]:
 
     finally:
         db.close()
+
+
+def get_ranking_detail(stock_code: str) -> dict | None:
+    rankings = get_latest_rankings()
+
+    for rank, ranking in enumerate(rankings, start=1):
+        if ranking["stock_code"] == stock_code:
+            return {
+                **ranking,
+                "rank": rank,
+            }
+
+    return None

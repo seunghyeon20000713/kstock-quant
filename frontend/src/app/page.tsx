@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 type Disclosure = {
   company: string;
@@ -28,6 +29,8 @@ export default function Home() {
   const [rankings, setRankings] = useState<Ranking[]>([]);
   const [disclosures, setDisclosures] = useState<Disclosure[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [showAllRankings, setShowAllRankings] = useState(false);
+
 
   useEffect(() => {
     async function loadDashboard() {
@@ -49,6 +52,9 @@ export default function Home() {
 
     loadDashboard();
   }, []);
+const visibleRankings = showAllRankings
+  ? rankings
+  : rankings.slice(0, 10);
 
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-12 text-slate-100">
@@ -100,7 +106,7 @@ export default function Home() {
               아직 랭킹을 계산할 재무지표가 없습니다.
             </p>
           ) : (
-            rankings.map((ranking, index) => (
+            visibleRankings.map((ranking, index) => (
               <div
                 key={ranking.company}
                 className="flex items-center justify-between border-b border-slate-800 p-6 last:border-b-0"
@@ -110,9 +116,12 @@ export default function Home() {
                     {index + 1}
                   </span>
                   <div>
-                    <p className="text-lg font-bold">
-                       {ranking.company}
-                    </p>
+                    <Link
+  href={`/stocks/${ranking.stock_code}`}
+  className="text-lg font-bold transition hover:text-cyan-300"
+>
+  {ranking.company}
+</Link>
                     <p className="mt-1 text-sm text-slate-400">
   ROE {ranking.roe ?? "-"} · PER {ranking.per ?? "-"} · PBR{" "}
   {ranking.pbr ?? "-"} · 6개월 모멘텀{" "}
@@ -167,6 +176,21 @@ export default function Home() {
               </div>
             ))
           )}
+
+          {rankings.length > 10 && (
+            <div className="border-t border-slate-800 p-4 text-center">
+              <button
+                type="button"
+                onClick={() => setShowAllRankings(!showAllRankings)}
+                className="rounded-lg border border-cyan-400/40 px-4 py-2 text-sm font-bold text-cyan-300 transition hover:bg-cyan-400/10"
+              >
+                {showAllRankings
+                  ? "상위 10개만 보기"
+                  : `나머지 ${rankings.length - 10}개 종목 더 보기`}
+              </button>
+            </div>
+          )}
+
         </section>
 
         <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">

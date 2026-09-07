@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from dart_client import get_recent_disclosures
 from disclosure_repository import get_saved_disclosures, save_disclosures
-from ranking_service import get_latest_rankings
+from ranking_service import get_latest_rankings, get_ranking_detail
 
 
 app = FastAPI(title="K-Stock Quant API")
@@ -66,3 +66,13 @@ def rankings():
         "total_count": len(ranking_data),
         "rankings": ranking_data,
     }
+@app.get("/api/v1/rankings/{stock_code}")
+def ranking_detail(stock_code: str):
+    ranking = get_ranking_detail(stock_code)
+
+    if ranking is None:
+        return {
+            "detail": "해당 종목의 최신 랭킹 데이터가 없습니다."
+        }
+
+    return ranking
