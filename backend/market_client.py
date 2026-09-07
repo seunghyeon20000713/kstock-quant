@@ -5,9 +5,7 @@ from pathlib import Path
 import requests
 
 
-KRX_DAILY_TRADE_URL = (
-    "https://data-dbg.krx.co.kr/svc/apis/sto/stk_bydd_trd"
-)
+KRX_DAILY_TRADE_URL = "https://data-dbg.krx.co.kr/svc/apis/sto/stk_bydd_trd"
 
 
 def get_krx_api_key() -> str:
@@ -22,13 +20,10 @@ def get_krx_api_key() -> str:
         if line.startswith("KRX_API_KEY="):
             return line.split("=", 1)[1].strip()
 
-    raise RuntimeError(".env 파일에서 KRX_API_KEY를 찾지 못했습니다.")
+    raise RuntimeError("KRX_API_KEY가 .env에 설정되지 않았습니다.")
 
 
-def get_market_snapshots(
-    stock_codes: list[str],
-    market_date: str,
-) -> dict[str, dict]:
+def get_market_rows(market_date: str) -> list[dict]:
     response = requests.get(
         KRX_DAILY_TRADE_URL,
         headers={"AUTH_KEY": get_krx_api_key()},
@@ -37,11 +32,17 @@ def get_market_snapshots(
     )
     response.raise_for_status()
 
-    rows = response.json().get("OutBlock_1", [])
-    snapshots = {}
-    target_codes = set(stock_codes)
+    return response.json().get("OutBlock_1", [])
 
-    for row in rows:
+
+def get_market_snapshots(
+    stock_codes: list[str],
+    market_date: str,
+) -> dict[str, dict]:
+    target_codes = set(stock_codes)
+    snapshots = {}
+
+    for row in get_market_rows(market_date):
         stock_code = str(row.get("ISU_CD", "")).zfill(6)
 
         if stock_code not in target_codes:
@@ -75,4 +76,35 @@ def get_latest_market_snapshots(
 
         candidate_date -= timedelta(days=1)
 
-    raise RuntimeError("최근 10일 안에서 KRX 종가를 찾지 못했습니다.")
+    raise RuntimeError("최근 거래일의 KRX 시세를 찾지 못했습니다.")
+
+
+def get_top_kospi_stocks(
+    market_date: str,
+    limit: int = 20,
+) -> list[dict]:
+    stocks = []
+
+    for row in get_market_rows(market_date):
+        if row.get("MKT_NM") != "KOSPI":
+            continue
+
+        market_cap = str(row.get("MKTCAP", "")).replace(",", "")
+
+        if not market_cap:
+            continue
+
+        stocks.append(
+            {
+                "stock_code": str(row.get("ISU_CD", "")).zfill(6),
+                "company": (row.get("ISU_NM") or "").strip(),
+                "market": "KOSPI",
+                "market_cap": int(market_cap),
+            }
+        )
+
+    return sorted(
+        stocks,
+        key=lambda item: item["market_cap"],
+        reverse=True,
+    )[:limit]
