@@ -4,156 +4,153 @@ import { useEffect, useState } from "react";
 
 type Disclosure = {
   company: string;
-  stock_code: string;
+  stock_code: string | null;
   report_name: string;
   received_at: string;
 };
 
-const rankings = [
-  { rank: 1, name: "삼성전자", code: "005930", score: 91.8, returnRate: "+12.4%" },
-  { rank: 2, name: "SK하이닉스", code: "000660", score: 89.6, returnRate: "+18.7%" },
-  { rank: 3, name: "현대차", code: "005380", score: 86.2, returnRate: "+7.9%" },
-  { rank: 4, name: "두산에너빌리티", code: "034020", score: 84.5, returnRate: "+9.1%" },
-];
+type Ranking = {
+  company: string;
+  stock_code: string;
+  roe: number | null;
+  per: number | null;
+  pbr: number | null;
+  momentum_score: number | null;
+  quality_score: number | null;
+  value_score: number | null;
+  momentum_component: number | null;
+  total_score: number;
+};
+
+const API_BASE_URL = "http://localhost:8001";
 
 export default function Home() {
+  const [rankings, setRankings] = useState<Ranking[]>([]);
   const [disclosures, setDisclosures] = useState<Disclosure[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    async function loadDisclosures() {
+    async function loadDashboard() {
       try {
-        const response = await fetch(
-          "http://localhost:8001/api/v1/disclosures/stored",
-        );
+        const [rankingResponse, disclosureResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/v1/rankings`),
+          fetch(`${API_BASE_URL}/api/v1/disclosures/stored`),
+        ]);
 
-        if (!response.ok) {
-          throw new Error("공시 데이터를 가져오지 못했습니다.");
-        }
+        const rankingData = await rankingResponse.json();
+        const disclosureData = await disclosureResponse.json();
 
-        const data = await response.json();
-        setDisclosures(data.disclosures);
-      } catch {
-        setError("최근 공시를 불러오지 못했습니다.");
+        setRankings(rankingData.rankings ?? []);
+        setDisclosures(disclosureData.disclosures ?? []);
       } finally {
-        setLoading(false);
+        setIsLoading(false);
       }
     }
 
-    loadDisclosures();
+    loadDashboard();
   }, []);
 
   return (
-    <main className="min-h-screen bg-slate-950 px-6 py-10 text-slate-100">
+    <main className="min-h-screen bg-slate-950 px-6 py-12 text-slate-100">
       <div className="mx-auto max-w-6xl">
-        <header className="mb-10 flex items-center justify-between">
+        <header className="mb-10 flex items-start justify-between">
           <div>
-            <p className="mb-2 text-sm font-semibold tracking-widest text-cyan-400">
+            <p className="mb-2 text-sm font-bold tracking-[0.2em] text-cyan-400">
               K-STOCK QUANT
             </p>
-            <h1 className="text-3xl font-bold">국내주식 퀀트 대시보드</h1>
+            <h1 className="text-4xl font-bold">국내주식 퀀트 대시보드</h1>
           </div>
-          <div className="rounded-full border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-sm text-cyan-300">
-            OpenDART 연결됨
-          </div>
+          <span className="rounded-full border border-cyan-400/40 px-4 py-2 text-sm text-cyan-300">
+            OpenDART 자동 수집 중
+          </span>
         </header>
 
-        <section className="mb-8 grid gap-4 md:grid-cols-3">
-          <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-400">분석 대상 종목</p>
-            <p className="mt-2 text-3xl font-bold">2,584</p>
-            <p className="mt-2 text-sm text-cyan-400">KOSPI · KOSDAQ</p>
+        <section className="mb-10 grid gap-4 md:grid-cols-3">
+          <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <p className="text-slate-400">랭킹 산출 종목</p>
+            <p className="mt-2 text-4xl font-bold">{rankings.length}</p>
+            <p className="mt-2 text-sm text-cyan-400">실제 지표 기반</p>
           </article>
 
-          <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-400">오늘의 상위 전략</p>
-            <p className="mt-2 text-3xl font-bold">가치 + 모멘텀</p>
-            <p className="mt-2 text-sm text-cyan-400">월간 리밸런싱</p>
+          <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <p className="text-slate-400">현재 전략</p>
+            <p className="mt-2 text-3xl font-bold">가치 + 수익성 + 모멘텀</p>
+            <p className="mt-2 text-sm text-cyan-400">ROE · PER · PBR · 6개월 모멘텀 </p>
           </article>
 
-          <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-400">최근 공시</p>
-            <p className="mt-2 text-3xl font-bold">
-              {loading ? "-" : disclosures.length}
-            </p>
+          <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <p className="text-slate-400">최근 공시</p>
+            <p className="mt-2 text-4xl font-bold">{disclosures.length}</p>
             <p className="mt-2 text-sm text-cyan-400">OpenDART 15분 자동 수집</p>
           </article>
         </section>
 
-        <section className="mb-8 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-800 px-6 py-5">
-            <div>
-              <h2 className="text-xl font-bold">오늘의 퀀트 랭킹</h2>
-              <p className="mt-1 text-sm text-slate-400">
-                현재는 화면 확인용 예시 데이터입니다.
-              </p>
-            </div>
-            <span className="text-sm text-slate-400">종합 점수 기준</span>
-          </div>
-
-          <div className="divide-y divide-slate-800">
-            {rankings.map((stock) => (
-              <div
-                key={stock.code}
-                className="grid grid-cols-[48px_1fr_auto] items-center gap-4 px-6 py-5"
-              >
-                <span className="text-lg font-bold text-cyan-400">
-                  {stock.rank}
-                </span>
-
-                <div>
-                  <p className="font-semibold">{stock.name}</p>
-                  <p className="mt-1 text-sm text-slate-400">{stock.code}</p>
-                </div>
-
-                <div className="text-right">
-                  <p className="font-semibold">{stock.score}점</p>
-                  <p className="mt-1 text-sm text-emerald-400">
-                    {stock.returnRate}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-          <div className="border-b border-slate-800 px-6 py-5">
-            <h2 className="text-xl font-bold">최근 공시</h2>
-            <p className="mt-1 text-sm text-slate-400">
-              OpenDART에서 가져온 실제 공시입니다.
+        <section className="mb-10 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+          <div className="border-b border-slate-800 p-6">
+            <h2 className="text-2xl font-bold">오늘의 퀀트 랭킹</h2>
+            <p className="mt-2 text-slate-400">
+              DB에 저장된 최신 재무지표를 비교해 계산합니다.
             </p>
           </div>
 
-          {loading && (
-            <p className="px-6 py-8 text-slate-400">공시 데이터를 불러오는 중...</p>
-          )}
-
-          {error && (
-            <p className="px-6 py-8 text-rose-400">{error}</p>
-          )}
-
-          {!loading && !error && (
-            <div className="divide-y divide-slate-800">
-              {disclosures.slice(0, 5).map((disclosure, index) => (
-                <div
-                  key={`${disclosure.company}-${disclosure.report_name}-${index}`}
-                  className="grid gap-1 px-6 py-4 md:grid-cols-[1fr_auto]"
-                >
+          {isLoading ? (
+            <p className="p-6 text-slate-400">랭킹 데이터를 불러오는 중...</p>
+          ) : rankings.length === 0 ? (
+            <p className="p-6 text-slate-400">
+              아직 랭킹을 계산할 재무지표가 없습니다.
+            </p>
+          ) : (
+            rankings.map((ranking, index) => (
+              <div
+                key={ranking.company}
+                className="flex items-center justify-between border-b border-slate-800 p-6 last:border-b-0"
+              >
+                <div className="flex items-center gap-6">
+                  <span className="text-2xl font-bold text-cyan-400">
+                    {index + 1}
+                  </span>
                   <div>
-                    <p className="font-semibold">{disclosure.company}</p>
+                    <p className="text-lg font-bold">
+                       {ranking.company}
+                    </p>
                     <p className="mt-1 text-sm text-slate-400">
-                      {disclosure.report_name}
+                      ROE {ranking.roe ?? "-"} · PER {ranking.per ?? "-"} · PBR{" "}
+                      {ranking.pbr ?? "-"} · 6개월 모멘텀 {ranking.momentum_score ?? "-"}% 
                     </p>
                   </div>
-                  <p className="text-sm text-cyan-400">
-                    {disclosure.stock_code || "비상장"} · {disclosure.received_at}
-                  </p>
                 </div>
-              ))}
-            </div>
+                <p className="text-xl font-bold text-cyan-300">
+                  {ranking.total_score.toFixed(1)}점
+                </p>
+              </div>
+            ))
           )}
+        </section>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+          <div className="border-b border-slate-800 p-6">
+            <h2 className="text-2xl font-bold">최근 공시</h2>
+            <p className="mt-2 text-slate-400">
+              OpenDART에서 자동 수집해 DB에 저장한 공시입니다.
+            </p>
+          </div>
+
+          {disclosures.slice(0, 5).map((disclosure, index) => (
+            <div
+              key={`${disclosure.company}-${disclosure.report_name}-${index}`}
+              className="flex items-center justify-between border-b border-slate-800 p-6 last:border-b-0"
+            >
+              <div>
+                <p className="font-bold">{disclosure.company}</p>
+                <p className="mt-1 text-sm text-slate-400">
+                  {disclosure.report_name}
+                </p>
+              </div>
+              <p className="text-sm text-cyan-400">
+                {disclosure.stock_code ?? "비상장"} · {disclosure.received_at}
+              </p>
+            </div>
+          ))}
         </section>
       </div>
     </main>

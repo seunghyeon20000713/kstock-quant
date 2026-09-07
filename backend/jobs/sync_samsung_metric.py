@@ -2,6 +2,7 @@ from datetime import date
 
 from financial_client import get_profitability_indicators
 from metric_repository import save_stock_metric
+from stock_repository import save_stocks
 
 
 SAMSUNG_CORP_CODE = "00126380"
@@ -10,6 +11,17 @@ BUSINESS_YEAR = "2024"
 
 
 def main():
+    save_stocks(
+        [
+            {
+                "corp_code": SAMSUNG_CORP_CODE,
+                "stock_code": SAMSUNG_STOCK_CODE,
+                "company": "삼성전자",
+                "market": "KOSPI",
+            }
+        ]
+    )
+
     indicators = get_profitability_indicators(
         SAMSUNG_CORP_CODE,
         BUSINESS_YEAR,
@@ -49,3 +61,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    

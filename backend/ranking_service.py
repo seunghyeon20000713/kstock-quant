@@ -1,7 +1,7 @@
 from sqlalchemy import func, select
 
 from database import SessionLocal
-from models import StockMetric
+from models import Stock, StockMetric
 from quant_scoring import calculate_rankings
 
 
@@ -14,25 +14,28 @@ def get_latest_rankings() -> list[dict]:
         if latest_date is None:
             return []
 
-        records = db.scalars(
-            select(StockMetric).where(
-                StockMetric.measured_at == latest_date
+        records = db.execute(
+            select(StockMetric, Stock.company)
+            .outerjoin(
+                Stock,
+                Stock.stock_code == StockMetric.stock_code,
             )
+            .where(StockMetric.measured_at == latest_date)
         ).all()
 
         metrics = [
             {
-                "stock_code": record.stock_code,
-                "roe": record.roe,
-                "per": record.per,
-                "pbr": record.pbr,
-                "momentum_score": record.momentum_score,
+                "company": company or f"종목코드 {metric.stock_code}",
+                "stock_code": metric.stock_code,
+                "roe": metric.roe,
+                "per": metric.per,
+                "pbr": metric.pbr,
+                "momentum_score": metric.momentum_score,
             }
-            for record in records
+            for metric, company in records
         ]
 
         return calculate_rankings(metrics)
 
     finally:
         db.close()
-        
