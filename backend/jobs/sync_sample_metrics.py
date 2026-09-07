@@ -9,7 +9,7 @@ from valuation_client import get_annual_valuation_inputs
 
 
 BUSINESS_YEAR = "2025"
-UNIVERSE_SIZE = 10
+UNIVERSE_SIZE = 20
 MOMENTUM_LOOKBACK_DAYS = 180
 
 DATE_CHECK_STOCK_CODES = [

@@ -114,9 +114,51 @@ export default function Home() {
                        {ranking.company}
                     </p>
                     <p className="mt-1 text-sm text-slate-400">
-                      ROE {ranking.roe ?? "-"} · PER {ranking.per ?? "-"} · PBR{" "}
-                      {ranking.pbr ?? "-"} · 6개월 모멘텀 {ranking.momentum_score ?? "-"}% 
-                    </p>
+  ROE {ranking.roe ?? "-"} · PER {ranking.per ?? "-"} · PBR{" "}
+  {ranking.pbr ?? "-"} · 6개월 모멘텀{" "}
+  {ranking.momentum_score ?? "-"}%
+</p>
+
+<div className="mt-3 grid max-w-md gap-2 text-xs">
+  <div className="flex items-center gap-3">
+    <span className="w-12 text-slate-400">품질</span>
+    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+      <div
+        className="h-full rounded-full bg-emerald-400"
+        style={{ width: `${ranking.quality_score ?? 0}%` }}
+      />
+    </div>
+    <span className="w-10 text-right text-emerald-300">
+      {ranking.quality_score ?? "-"}
+    </span>
+  </div>
+
+  <div className="flex items-center gap-3">
+    <span className="w-12 text-slate-400">가치</span>
+    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+      <div
+        className="h-full rounded-full bg-violet-400"
+        style={{ width: `${ranking.value_score ?? 0}%` }}
+      />
+    </div>
+    <span className="w-10 text-right text-violet-300">
+      {ranking.value_score ?? "-"}
+    </span>
+  </div>
+
+  <div className="flex items-center gap-3">
+    <span className="w-12 text-slate-400">모멘텀</span>
+    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+      <div
+        className="h-full rounded-full bg-cyan-400"
+        style={{ width: `${ranking.momentum_component ?? 0}%` }}
+      />
+    </div>
+    <span className="w-10 text-right text-cyan-300">
+      {ranking.momentum_component ?? "-"}
+    </span>
+  </div>
+</div>
                   </div>
                 </div>
                 <p className="text-xl font-bold text-cyan-300">
