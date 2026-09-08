@@ -30,6 +30,12 @@ export default function Home() {
   const [disclosures, setDisclosures] = useState<Disclosure[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showAllRankings, setShowAllRankings] = useState(false);
+  const [sortMode, setSortMode] = useState<
+  "total" | "quality" | "value" | "momentum"
+>("total");
+const [favoriteCodes, setFavoriteCodes] = useState<string[]>([]);
+const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+
 
 
   useEffect(() => {
@@ -52,9 +58,54 @@ export default function Home() {
 
     loadDashboard();
   }, []);
+useEffect(() => {
+  const savedFavorites = localStorage.getItem("favorite_stock_codes");
+
+  if (savedFavorites) {
+    setFavoriteCodes(JSON.parse(savedFavorites));
+  }
+}, []);
+
+function toggleFavorite(stockCode: string) {
+  setFavoriteCodes((currentCodes) => {
+    const nextCodes = currentCodes.includes(stockCode)
+      ? currentCodes.filter((code) => code !== stockCode)
+      : [...currentCodes, stockCode];
+
+    localStorage.setItem(
+      "favorite_stock_codes",
+      JSON.stringify(nextCodes),
+    );
+
+    return nextCodes;
+  });
+}
+const favoriteRankings = rankings.filter((ranking) =>
+  favoriteCodes.includes(ranking.stock_code),
+);  
+const rankingCandidates = showFavoritesOnly
+  ? rankings.filter((ranking) =>
+      favoriteCodes.includes(ranking.stock_code),
+    )
+  : rankings;
+const sortedRankings = [...rankingCandidates].sort((first, second) => {
+  const scoreByMode = {
+    total: "total_score",
+    quality: "quality_score",
+    value: "value_score",
+    momentum: "momentum_component",
+  } as const;
+
+  const scoreName = scoreByMode[sortMode];
+  const firstScore = first[scoreName] ?? -1;
+  const secondScore = second[scoreName] ?? -1;
+
+  return secondScore - firstScore;
+});
+
 const visibleRankings = showAllRankings
-  ? rankings
-  : rankings.slice(0, 10);
+  ? sortedRankings
+  : sortedRankings.slice(0, 10);
 
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-12 text-slate-100">
@@ -76,6 +127,9 @@ const visibleRankings = showAllRankings
             <p className="text-slate-400">랭킹 산출 종목</p>
             <p className="mt-2 text-4xl font-bold">{rankings.length}</p>
             <p className="mt-2 text-sm text-cyan-400">실제 지표 기반</p>
+<p className="mt-1 text-sm font-bold text-amber-300">
+  ★ 관심 종목 {favoriteCodes.length}개
+</p>  
           </article>
 
           <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -90,13 +144,109 @@ const visibleRankings = showAllRankings
             <p className="mt-2 text-sm text-cyan-400">OpenDART 15분 자동 수집</p>
           </article>
         </section>
+{favoriteRankings.length > 0 && (
+  <section className="mb-10 overflow-hidden rounded-2xl border border-amber-400/30 bg-slate-900">
+    <div className="border-b border-amber-400/20 p-6">
+      <h2 className="text-2xl font-bold text-amber-300">
+        ★ 내 관심 종목
+      </h2>
+      <p className="mt-2 text-slate-400">
+        저장한 종목의 현재 퀀트 점수입니다.
+      </p>
+    </div>
 
+    <div className="divide-y divide-slate-800">
+      {favoriteRankings.map((ranking) => (
+        <Link
+          key={ranking.stock_code}
+          href={`/stocks/${ranking.stock_code}`}
+          className="flex items-center justify-between p-5 transition hover:bg-slate-800/60"
+        >
+          <div>
+            <p className="font-bold">{ranking.company}</p>
+            <p className="mt-1 text-sm text-slate-400">
+              ROE {ranking.roe ?? "-"} · 6개월 모멘텀{" "}
+              {ranking.momentum_score ?? "-"}%
+            </p>
+          </div>
+
+          <p className="text-lg font-bold text-amber-300">
+            {ranking.total_score.toFixed(1)}점
+          </p>
+        </Link>
+      ))}
+    </div>
+  </section>
+)}
         <section className="mb-10 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
           <div className="border-b border-slate-800 p-6">
-            <h2 className="text-2xl font-bold">오늘의 퀀트 랭킹</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+  <h2 className="text-2xl font-bold">오늘의 퀀트 랭킹</h2>
+
+  <button
+    type="button"
+    onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
+    className={`rounded-full px-4 py-2 text-sm font-bold transition ${
+      showFavoritesOnly
+        ? "bg-amber-300 text-slate-950"
+        : "border border-slate-700 text-slate-300 hover:border-amber-300"
+    }`}
+  >
+    ★ 관심 종목만 보기
+  </button>
+</div>
             <p className="mt-2 text-slate-400">
               DB에 저장된 최신 재무지표를 비교해 계산합니다.
             </p>
+            <div className="mt-5 flex flex-wrap gap-2">
+  <button
+    type="button"
+    onClick={() => setSortMode("total")}
+    className={`rounded-full px-4 py-2 text-sm font-bold transition ${
+      sortMode === "total"
+        ? "bg-cyan-400 text-slate-950"
+        : "border border-slate-700 text-slate-300 hover:border-cyan-400"
+    }`}
+  >
+    종합 점수
+  </button>
+
+  <button
+    type="button"
+    onClick={() => setSortMode("quality")}
+    className={`rounded-full px-4 py-2 text-sm font-bold transition ${
+      sortMode === "quality"
+        ? "bg-emerald-400 text-slate-950"
+        : "border border-slate-700 text-slate-300 hover:border-emerald-400"
+    }`}
+  >
+    품질
+  </button>
+
+  <button
+    type="button"
+    onClick={() => setSortMode("value")}
+    className={`rounded-full px-4 py-2 text-sm font-bold transition ${
+      sortMode === "value"
+        ? "bg-violet-400 text-slate-950"
+        : "border border-slate-700 text-slate-300 hover:border-violet-400"
+    }`}
+  >
+    가치
+  </button>
+
+  <button
+    type="button"
+    onClick={() => setSortMode("momentum")}
+    className={`rounded-full px-4 py-2 text-sm font-bold transition ${
+      sortMode === "momentum"
+        ? "bg-cyan-400 text-slate-950"
+        : "border border-slate-700 text-slate-300 hover:border-cyan-400"
+    }`}
+  >
+    모멘텀
+  </button>
+</div>
           </div>
 
           {isLoading ? (
@@ -116,12 +266,23 @@ const visibleRankings = showAllRankings
                     {index + 1}
                   </span>
                   <div>
-                    <Link
-  href={`/stocks/${ranking.stock_code}`}
-  className="text-lg font-bold transition hover:text-cyan-300"
->
-  {ranking.company}
-</Link>
+                    <div className="flex items-center gap-2">
+  <Link
+    href={`/stocks/${ranking.stock_code}`}
+    className="text-lg font-bold transition hover:text-cyan-300"
+  >
+    {ranking.company}
+  </Link>
+
+  <button
+    type="button"
+    onClick={() => toggleFavorite(ranking.stock_code)}
+    className="text-xl text-amber-300 transition hover:scale-110"
+    aria-label={`${ranking.company} 관심 종목 설정`}
+  >
+    {favoriteCodes.includes(ranking.stock_code) ? "★" : "☆"}
+  </button>
+</div>
                     <p className="mt-1 text-sm text-slate-400">
   ROE {ranking.roe ?? "-"} · PER {ranking.per ?? "-"} · PBR{" "}
   {ranking.pbr ?? "-"} · 6개월 모멘텀{" "}

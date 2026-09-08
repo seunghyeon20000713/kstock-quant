@@ -3,6 +3,8 @@ from datetime import date, timedelta
 from financial_client import get_profitability_indicators
 from market_client import get_latest_market_snapshots
 from metric_repository import save_stock_metric
+from ranking_service import get_latest_rankings
+from ranking_snapshot_repository import save_ranking_snapshots
 from stock_repository import save_stocks
 from universe_service import get_top_kospi_universe
 from valuation_client import get_annual_valuation_inputs
@@ -104,7 +106,9 @@ def main():
         DATE_CHECK_STOCK_CODES,
     )
     current_date = date.fromisoformat(
-        f"{current_market_date[:4]}-{current_market_date[4:6]}-{current_market_date[6:]}"
+        f"{current_market_date[:4]}-"
+        f"{current_market_date[4:6]}-"
+        f"{current_market_date[6:]}"
     )
 
     universe = get_top_kospi_universe(
@@ -144,6 +148,14 @@ def main():
             print(
                 f"{stock_info['company']} 저장 실패: {error}"
             )
+
+    rankings = get_latest_rankings()
+    save_ranking_snapshots(current_date, rankings)
+
+    print(
+        f"{current_market_date} 기준 "
+        f"랭킹 스냅샷 {len(rankings)}개 저장 완료"
+    )
 
 
 if __name__ == "__main__":

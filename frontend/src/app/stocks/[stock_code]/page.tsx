@@ -17,14 +17,23 @@ type RankingDetail = {
   momentum_component: number | null;
   total_score: number;
 };
-
+type RankingHistoryItem = {
+  snapshot_date: string;
+  rank: number;
+  total_score: number;
+  quality_score: number | null;
+  value_score: number | null;
+  momentum_score: number | null;
+};
 const API_BASE_URL = "http://localhost:8001";
 
 function ScoreCard({
   title,
   score,
   color,
-}: {
+}
+  
+: {
   title: string;
   score: number | null;
   color: string;
@@ -38,29 +47,63 @@ function ScoreCard({
     </article>
   );
 }
+function getScoreSummary(ranking: RankingDetail) {
+  const strengths: string[] = [];
+  const cautions: string[] = [];
 
+  if ((ranking.quality_score ?? 0) >= 70) {
+    strengths.push("수익성 점수가 상대적으로 높습니다.");
+  } else if ((ranking.quality_score ?? 0) <= 30) {
+    cautions.push("수익성 점수가 상대적으로 낮습니다.");
+  }
+
+  if ((ranking.value_score ?? 0) >= 70) {
+    strengths.push("PER·PBR 기준 가치 점수가 상대적으로 높습니다.");
+  } else if ((ranking.value_score ?? 0) <= 30) {
+    cautions.push("PER·PBR 기준 가치 점수가 상대적으로 낮습니다.");
+  }
+
+  if ((ranking.momentum_component ?? 0) >= 70) {
+    strengths.push("최근 6개월 주가 흐름이 상대적으로 강합니다.");
+  } else if ((ranking.momentum_component ?? 0) <= 30) {
+    cautions.push("최근 6개월 주가 흐름이 상대적으로 약합니다.");
+  }
+
+  return {
+    strengths,
+    cautions,
+  };
+}
 export default function StockDetailPage() {
   const params = useParams<{ stock_code: string }>();
   const [ranking, setRanking] = useState<RankingDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [history, setHistory] = useState<RankingHistoryItem[]>([]);
   const [showAllRankings, setShowAllRankings] = useState(false);
 
 
-  useEffect(() => {
-    async function loadRanking() {
-      try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/v1/rankings/${params.stock_code}`,
-        );
+ useEffect(() => {
+  async function loadRanking() {
+    try {
+      const [rankingResponse, historyResponse] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/v1/rankings/${params.stock_code}`),
+        fetch(
+          `${API_BASE_URL}/api/v1/rankings/${params.stock_code}/history`,
+        ),
+      ]);
 
-        setRanking(await response.json());
-      } finally {
-        setIsLoading(false);
-      }
+      const rankingData = await rankingResponse.json();
+      const historyData = await historyResponse.json();
+
+      setRanking(rankingData);
+      setHistory(historyData.history ?? []);
+    } finally {
+      setIsLoading(false);
     }
+  }
 
-    loadRanking();
-  }, [params.stock_code]);
+  loadRanking();
+}, [params.stock_code]);
 
   if (isLoading) {
     return (
@@ -83,7 +126,14 @@ export default function StockDetailPage() {
       </main>
     );
   }
-  
+  const { strengths, cautions } = getScoreSummary(ranking);
+const latestHistory = history[history.length - 1];
+const previousHistory = history[history.length - 2];
+
+const rankChange =
+  latestHistory && previousHistory
+    ? previousHistory.rank - latestHistory.rank
+    : null;
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-12 text-slate-100">
       <div className="mx-auto max-w-4xl">
@@ -108,6 +158,29 @@ export default function StockDetailPage() {
 
 <p className="mt-4 inline-block rounded-full border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-lg font-bold text-cyan-300">
   KOSPI 퀀트 랭킹 {ranking.rank}위
+</p>
+<p className="mt-3 text-sm font-bold">
+  {history.length === 0 ? (
+    <span className="text-slate-400">
+      아직 기록된 순위 이력이 없습니다.
+    </span>
+  ) : rankChange === null ? (
+    <span className="text-slate-400">
+      순위 기록 시작 · {latestHistory.snapshot_date}
+    </span>
+  ) : rankChange > 0 ? (
+    <span className="text-emerald-300">
+      전 거래일 대비 ▲ {rankChange}위 상승
+    </span>
+  ) : rankChange < 0 ? (
+    <span className="text-rose-300">
+      전 거래일 대비 ▼ {Math.abs(rankChange)}위 하락
+    </span>
+  ) : (
+    <span className="text-slate-300">
+      전 거래일과 순위가 같습니다.
+    </span>
+  )}
 </p>
         </header>
 
@@ -164,6 +237,43 @@ export default function StockDetailPage() {
             </div>
           </div>
         </section>
+        <section className="mt-10 grid gap-4 md:grid-cols-2">
+  <article className="rounded-2xl border border-emerald-400/30 bg-emerald-400/5 p-6">
+    <h2 className="text-xl font-bold text-emerald-300">
+      강점
+    </h2>
+
+    {strengths.length === 0 ? (
+      <p className="mt-3 text-slate-400">
+        세 영역 모두 비교 대상 안에서 중간 수준입니다.
+      </p>
+    ) : (
+      <ul className="mt-3 space-y-2 text-slate-200">
+        {strengths.map((item) => (
+          <li key={item}>• {item}</li>
+        ))}
+      </ul>
+    )}
+  </article>
+
+  <article className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-6">
+    <h2 className="text-xl font-bold text-amber-300">
+      주의할 점
+    </h2>
+
+    {cautions.length === 0 ? (
+      <p className="mt-3 text-slate-400">
+        세 영역 모두 비교 대상 안에서 중간 수준입니다.
+      </p>
+    ) : (
+      <ul className="mt-3 space-y-2 text-slate-200">
+        {cautions.map((item) => (
+          <li key={item}>• {item}</li>
+        ))}
+      </ul>
+    )}
+  </article>
+</section>
       </div>
     </main>
   );

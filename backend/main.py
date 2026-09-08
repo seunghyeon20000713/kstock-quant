@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from dart_client import get_recent_disclosures
 from disclosure_repository import get_saved_disclosures, save_disclosures
 from ranking_service import get_latest_rankings, get_ranking_detail
+from ranking_snapshot_repository import get_ranking_history
 
 
 app = FastAPI(title="K-Stock Quant API")
@@ -66,6 +67,19 @@ def rankings():
         "total_count": len(ranking_data),
         "rankings": ranking_data,
     }
+
+
+@app.get("/api/v1/rankings/{stock_code}/history")
+def ranking_history(stock_code: str):
+    history = get_ranking_history(stock_code)
+
+    return {
+        "stock_code": stock_code,
+        "history_count": len(history),
+        "history": history,
+    }
+
+
 @app.get("/api/v1/rankings/{stock_code}")
 def ranking_detail(stock_code: str):
     ranking = get_ranking_detail(stock_code)
