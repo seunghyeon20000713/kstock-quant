@@ -156,6 +156,8 @@ export default function Home() {
     }
 
     void loadFavorites();
+    window.addEventListener("favorites-updated", loadFavorites);
+    return () => window.removeEventListener("favorites-updated", loadFavorites);
   }, [user]);
 
   async function toggleFavorite(stockCode: string) {
@@ -237,6 +239,12 @@ export default function Home() {
             <span className="rounded-full border border-cyan-400/40 px-4 py-2 text-sm text-cyan-300">
               OpenDART 자동 수집 중
             </span>
+            <Link
+              href="/favorites"
+              className="rounded-lg border border-amber-300/60 px-3 py-2 text-sm font-bold text-amber-200 transition hover:bg-amber-300/10"
+            >
+              ★ 내 관심 종목
+            </Link>
             <AuthPanel
               user={user}
               isLoading={isAuthLoading}
