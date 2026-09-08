@@ -24,6 +24,10 @@ type Ranking = {
   value_score: number | null;
   momentum_component: number | null;
   total_score: number;
+  score_grade: "우수" | "양호" | "관찰" | "주의";
+  strongest_factor: string | null;
+  weakest_factor: string | null;
+  risk_warnings: string[];
 };
 
 type DataStatus = {
@@ -48,6 +52,15 @@ function formatDataDate(value: string | null) {
   }
 
   return value.replace("T", " ").slice(0, 16);
+}
+
+function gradeClassName(grade: Ranking["score_grade"]) {
+  return {
+    우수: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
+    양호: "border-cyan-400/40 bg-cyan-400/10 text-cyan-300",
+    관찰: "border-amber-400/40 bg-amber-400/10 text-amber-200",
+    주의: "border-rose-400/40 bg-rose-400/10 text-rose-200",
+  }[grade];
 }
 
 export default function Home() {
@@ -333,7 +346,10 @@ export default function Home() {
   </button>
 </div>
             <p className="mt-2 text-slate-400">
-              DB에 저장된 최신 재무지표를 비교해 계산합니다.
+              현재 분석 유니버스(최대 20개 종목) 안에서 최신 재무지표를 비교한 상대 점수입니다.
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              아래 점수와 주의 문구는 데이터 해석 보조 정보이며, 투자 추천 또는 매수·매도 지시가 아닙니다.
             </p>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-400">
               <p>
@@ -449,6 +465,24 @@ export default function Home() {
   {ranking.pbr ?? "-"} · 6개월 모멘텀{" "}
   {ranking.momentum_score ?? "-"}%
 </p>
+
+<div className="mt-3 flex flex-wrap gap-2 text-xs">
+  <span className={`rounded-full border px-2 py-1 font-bold ${gradeClassName(ranking.score_grade)}`}>
+    {ranking.score_grade}
+  </span>
+  <span className="rounded-full border border-slate-700 px-2 py-1 text-slate-300">
+    상대 강점: {ranking.strongest_factor ?? "-"}
+  </span>
+  <span className="rounded-full border border-slate-700 px-2 py-1 text-slate-300">
+    상대 약점: {ranking.weakest_factor ?? "-"}
+  </span>
+</div>
+
+{ranking.risk_warnings.length > 0 && (
+  <p className="mt-2 text-xs font-bold text-amber-200">
+    {ranking.risk_warnings.join(" · ")}
+  </p>
+)}
 
 <div className="mt-3 grid max-w-md gap-2 text-xs">
   <div className="flex items-center gap-3">

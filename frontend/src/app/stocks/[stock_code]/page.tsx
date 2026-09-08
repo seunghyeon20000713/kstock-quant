@@ -19,6 +19,10 @@ type RankingDetail = {
   value_score: number | null;
   momentum_component: number | null;
   total_score: number;
+  score_grade: "우수" | "양호" | "관찰" | "주의";
+  strongest_factor: string | null;
+  weakest_factor: string | null;
+  risk_warnings: string[];
 };
 type RankingHistoryItem = {
   snapshot_date: string;
@@ -294,6 +298,12 @@ const rankChange =
 <p className="mt-4 inline-block rounded-full border border-cyan-400/40 bg-cyan-400/10 px-4 py-2 text-lg font-bold text-cyan-300">
   KOSPI 퀀트 랭킹 {ranking.rank}위
 </p>
+<span className="ml-2 inline-block rounded-full border border-slate-600 px-3 py-2 text-sm font-bold text-slate-200">
+  총점 등급: {ranking.score_grade}
+</span>
+<p className="mt-3 text-sm text-slate-400">
+  현재 분석 유니버스(최대 20개 종목) 안의 상대 점수입니다. 투자 추천 또는 매수·매도 지시가 아닌 데이터 해석 보조 정보입니다.
+</p>
 <p className="mt-3 text-sm font-bold">
   {history.length === 0 ? (
     <span className="text-slate-400">
@@ -335,6 +345,24 @@ const rankChange =
             score={ranking.momentum_component}
             color="text-cyan-300"
           />
+        </section>
+
+        <section className="mt-6 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-xl font-bold">점수 해석</h2>
+          <div className="mt-4 flex flex-wrap gap-3 text-sm">
+            <p className="rounded-full border border-emerald-400/30 bg-emerald-400/5 px-3 py-2 text-emerald-200">
+              상대 강점: {ranking.strongest_factor ?? "점수 없음"}
+            </p>
+            <p className="rounded-full border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-amber-200">
+              상대 약점: {ranking.weakest_factor ?? "점수 없음"}
+            </p>
+          </div>
+          {ranking.risk_warnings.length > 0 && (
+            <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">
+              <p className="font-bold">해석 시 주의</p>
+              <p className="mt-1">{ranking.risk_warnings.join(" · ")}</p>
+            </div>
+          )}
         </section>
 
         <section className="mt-10 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">

@@ -58,6 +58,11 @@ def seed_successful_snapshot() -> list[dict]:
 
 def test_collection_failure_does_not_replace_latest_successful_snapshot(monkeypatch):
     previous_rankings = seed_successful_snapshot()
+    assert previous_rankings[0]["score_grade"] == "우수"
+    assert previous_rankings[0]["strongest_factor"] == "품질"
+    assert previous_rankings[0]["weakest_factor"] == "품질"
+    assert previous_rankings[0]["risk_warnings"] == []
+
     universe = [
         {
             "stock_code": f"{index:06d}",

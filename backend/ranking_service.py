@@ -2,6 +2,7 @@ from sqlalchemy import and_, desc, func, select
 
 from database import SessionLocal
 from models import MetricSyncRun, RankingSnapshot, Stock, StockMetric
+from ranking_interpretation import add_ranking_interpretation
 from quant_scoring import calculate_rankings
 
 
@@ -38,19 +39,21 @@ def get_latest_rankings() -> list[dict]:
             ).all()
 
             return [
-                {
-                    "company": company or f"종목코드 {metric.stock_code}",
-                    "stock_code": metric.stock_code,
-                    "roe": metric.roe,
-                    "per": metric.per,
-                    "pbr": metric.pbr,
-                    "momentum_score": metric.momentum_score,
-                    "quality_score": snapshot.quality_score,
-                    "value_score": snapshot.value_score,
-                    "momentum_component": snapshot.momentum_score,
-                    "total_score": snapshot.total_score,
-                    "rank": snapshot.rank,
-                }
+                add_ranking_interpretation(
+                    {
+                        "company": company or f"종목코드 {metric.stock_code}",
+                        "stock_code": metric.stock_code,
+                        "roe": metric.roe,
+                        "per": metric.per,
+                        "pbr": metric.pbr,
+                        "momentum_score": metric.momentum_score,
+                        "quality_score": snapshot.quality_score,
+                        "value_score": snapshot.value_score,
+                        "momentum_component": snapshot.momentum_score,
+                        "total_score": snapshot.total_score,
+                        "rank": snapshot.rank,
+                    }
+                )
                 for snapshot, metric, company in records
             ]
 
@@ -83,7 +86,10 @@ def get_latest_rankings() -> list[dict]:
             for metric, company in records
         ]
 
-        return calculate_rankings(metrics)
+        return [
+            add_ranking_interpretation(ranking)
+            for ranking in calculate_rankings(metrics)
+        ]
 
     finally:
         db.close()
