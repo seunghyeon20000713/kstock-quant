@@ -103,6 +103,7 @@ def get_ranking_detail(stock_code: str) -> dict | None:
             return {
                 **ranking,
                 "rank": ranking.get("rank", rank),
+                "universe_size": len(rankings),
             }
 
     return None

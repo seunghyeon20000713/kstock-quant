@@ -23,6 +23,7 @@ type RankingDetail = {
   strongest_factor: string | null;
   weakest_factor: string | null;
   risk_warnings: string[];
+  universe_size: number;
 };
 type RankingHistoryItem = {
   snapshot_date: string;
@@ -479,7 +480,7 @@ const rankChange =
   총점 등급: {ranking.score_grade}
 </span>
 <p className="mt-3 text-sm text-slate-400">
-  현재 분석 유니버스(최대 20개 종목) 안의 상대 점수입니다. 투자 추천 또는 매수·매도 지시가 아닌 데이터 해석 보조 정보입니다.
+  현재 분석 유니버스({ranking.universe_size}개 종목) 안의 상대 점수입니다. 투자 추천 또는 매수·매도 지시가 아닌 데이터 해석 보조 정보입니다.
 </p>
 <p className="mt-3 text-sm font-bold">
   {history.length === 0 ? (

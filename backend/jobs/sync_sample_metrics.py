@@ -1,19 +1,26 @@
+import time
 from datetime import date, datetime, timedelta
 
+import httpx
+import requests
+
+from config import get_universe_size
 from financial_client import get_profitability_indicators
 from market_client import get_latest_market_snapshots
+from metric_collection_errors import DataUnavailableError
 from metric_sync_run_repository import (
     publish_successful_metric_sync,
     record_failed_metric_sync_run,
 )
 from quant_scoring import calculate_rankings
-from universe_service import get_top_kospi_universe
+from universe_service import get_kospi_universe_candidates
 from valuation_client import get_annual_valuation_inputs
 
 
 BUSINESS_YEAR = "2025"
-UNIVERSE_SIZE = 20
 MOMENTUM_LOOKBACK_DAYS = 180
+METRIC_REQUEST_INTERVAL_SECONDS = 0.25
+METRIC_COLLECTION_MAX_ATTEMPTS = 3
 
 DATE_CHECK_STOCK_CODES = [
     "005930",
@@ -39,7 +46,7 @@ def get_roe(corp_code: str) -> tuple[date, float]:
     )
 
     if roe_item is None:
-        raise RuntimeError("OpenDART 응답에서 ROE를 찾지 못했습니다.")
+        raise DataUnavailableError("OpenDART 응답에서 ROE를 찾지 못했습니다.")
 
     return (
         date.fromisoformat(roe_item["stlm_dt"]),
@@ -91,6 +98,39 @@ def collect_stock_metric(
     }
 
 
+def collect_stock_metric_with_retry(
+    stock_info: dict,
+    current_snapshot: dict,
+    past_snapshot: dict,
+) -> dict:
+    last_error: Exception | None = None
+
+    for attempt in range(1, METRIC_COLLECTION_MAX_ATTEMPTS + 1):
+        try:
+            return collect_stock_metric(stock_info, current_snapshot, past_snapshot)
+        except DataUnavailableError:
+            raise
+        except (requests.RequestException, httpx.HTTPError, ValueError) as error:
+            last_error = error
+            if attempt == METRIC_COLLECTION_MAX_ATTEMPTS:
+                break
+            delay = METRIC_REQUEST_INTERVAL_SECONDS * attempt
+            print(
+                f"{stock_info['stock_code']} 수집 재시도 "
+                f"({attempt}/{METRIC_COLLECTION_MAX_ATTEMPTS - 1}) - {delay:.2f}초 대기"
+            )
+            time.sleep(delay)
+        except Exception:
+            # OpenDART business responses other than transport, HTTP, or
+            # parsing failures are not retried.  In particular, callers can
+            # distinguish a no-data response via DataUnavailableError.
+            raise
+
+    raise RuntimeError(
+        f"{stock_info['stock_code']} 수집 최종 실패: {last_error}"
+    ) from last_error
+
+
 def main():
     started_at = datetime.now()
     current_date = None
@@ -106,72 +146,103 @@ def main():
         f"{current_market_date[6:]}"
     )
 
-    universe = get_top_kospi_universe(
-        current_market_date,
-        UNIVERSE_SIZE,
-    )
-    if len(universe) != UNIVERSE_SIZE:
+    universe_size = get_universe_size()
+    candidates = get_kospi_universe_candidates(current_market_date)
+    # Use every eligible market-cap candidate.  Data-unavailable companies are
+    # intentionally skipped, so a fixed-size pre-slice could otherwise prevent
+    # a 100-stock run from finding enough replacements.
+    candidate_pool = candidates
+    if len(candidate_pool) < universe_size:
         error_summary = (
-            f"KOSPI 유니버스가 {UNIVERSE_SIZE}개 미만입니다: "
-            f"{len(universe)}개"
+            f"KOSPI 유니버스가 목표 {universe_size}개 미만입니다: "
+            f"{len(candidate_pool)}개"
         )
         print(error_summary)
         record_failed_metric_sync_run(
             started_at=started_at,
             finished_at=datetime.now(),
             krx_market_date=current_date,
-            target_count=len(universe),
+            target_count=universe_size,
             success_count=0,
             error_summary=error_summary,
         )
         raise RuntimeError(error_summary)
-    stock_codes = [
-        stock["stock_code"]
-        for stock in universe
-    ]
+    stock_codes = [stock["stock_code"] for stock in candidate_pool]
 
     _, current_snapshots = get_latest_market_snapshots(
         stock_codes,
         start_date=current_date,
+        require_all=False,
     )
     past_market_date, past_snapshots = get_latest_market_snapshots(
         stock_codes,
         start_date=current_date - timedelta(days=MOMENTUM_LOOKBACK_DAYS),
+        require_all=False,
     )
 
     print(f"현재 종가 기준일: {current_market_date}")
     print(f"모멘텀 비교 기준일: {past_market_date}")
-    print(f"분석 대상 종목 수: {len(universe)}")
+    print(
+        f"분석 목표 종목 수: {universe_size}, "
+        f"재무 검증 후보 수: {len(candidate_pool)}"
+    )
 
-    failures: list[str] = []
+    transient_failures: list[str] = []
+    data_unavailable: list[str] = []
 
-    for stock_info in universe:
+    for index, stock_info in enumerate(candidate_pool):
         stock_code = stock_info["stock_code"]
 
         try:
-            metric = collect_stock_metric(
+            if stock_code not in current_snapshots:
+                raise DataUnavailableError("현재 KRX 종가 또는 상장주식수가 없습니다.")
+            if stock_code not in past_snapshots:
+                raise DataUnavailableError(
+                    f"모멘텀 기준일 {past_market_date}의 KRX 종가가 없습니다."
+                )
+            metric = collect_stock_metric_with_retry(
                 stock_info,
                 current_snapshots[stock_code],
                 past_snapshots[stock_code],
             )
             metric["measured_at"] = current_date
             metrics.append(metric)
+            universe.append(stock_info)
+            if len(metrics) == universe_size:
+                break
+        except DataUnavailableError as error:
+            data_unavailable.append(
+                f"{stock_code}({stock_info['company']}): {error}"
+            )
+            print(f"데이터 미충족 제외: {data_unavailable[-1]}")
         except Exception as error:
-            failures.append(f"{stock_code}({stock_info['company']}): {error}")
+            transient_failures.append(f"{stock_code}({stock_info['company']}): {error}")
+            break
+        finally:
+            if index < len(candidate_pool) - 1:
+                time.sleep(METRIC_REQUEST_INTERVAL_SECONDS)
 
-    if failures:
-        error_summary = "; ".join(failures)
-        print(f"지표 수집 실패 {len(failures)}건: {error_summary}")
+    if transient_failures or len(metrics) != universe_size:
+        error_summary = "; ".join(transient_failures)
+        if len(metrics) != universe_size and not transient_failures:
+            error_summary = "데이터 미충족 제외 후 목표 유니버스를 채우지 못했습니다."
+        print(
+            f"지표 수집 실패: 목표={universe_size}, 성공={len(metrics)}, "
+            f"데이터 미충족 제외={len(data_unavailable)}, "
+            f"일시 실패={len(transient_failures)}; {error_summary}"
+        )
         record_failed_metric_sync_run(
             started_at=started_at,
             finished_at=datetime.now(),
             krx_market_date=current_date,
-            target_count=len(universe),
+            target_count=universe_size,
             success_count=len(metrics),
             error_summary=error_summary,
+            data_unavailable_count=len(data_unavailable),
+            transient_failure_count=len(transient_failures),
         )
         raise RuntimeError(
-            f"전체 {len(universe)}개 중 {len(failures)}개 수집 실패"
+            f"목표 {universe_size}개 중 성공 {len(metrics)}개 수집 실패"
         )
 
     rankings = calculate_rankings(
@@ -196,6 +267,7 @@ def main():
             universe=universe,
             metrics=metrics,
             rankings=rankings,
+            data_unavailable_count=len(data_unavailable),
         )
     except Exception as error:
         error_summary = f"발행 트랜잭션 실패: {error}"
@@ -204,15 +276,17 @@ def main():
             started_at=started_at,
             finished_at=datetime.now(),
             krx_market_date=current_date,
-            target_count=len(universe),
+            target_count=universe_size,
             success_count=len(metrics),
             error_summary=error_summary,
+            data_unavailable_count=len(data_unavailable),
         )
         raise
 
     print(
         f"{current_market_date} 기준 "
-        f"랭킹 스냅샷 {len(rankings)}개 저장 완료 (run_id={run_id})"
+        f"랭킹 스냅샷 저장 완료 (run_id={run_id}, "
+        f"목표={universe_size}, 성공={len(metrics)}, 데이터 미충족 제외={len(data_unavailable)}, 일시 실패=0)"
     )
 
 

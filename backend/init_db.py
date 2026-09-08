@@ -35,6 +35,18 @@ with engine.begin() as connection:
     )
     connection.execute(
         text(
+            "ALTER TABLE metric_sync_runs "
+            "ADD COLUMN IF NOT EXISTS data_unavailable_count INTEGER NOT NULL DEFAULT 0"
+        )
+    )
+    connection.execute(
+        text(
+            "ALTER TABLE metric_sync_runs "
+            "ADD COLUMN IF NOT EXISTS transient_failure_count INTEGER NOT NULL DEFAULT 0"
+        )
+    )
+    connection.execute(
+        text(
             "CREATE UNIQUE INDEX IF NOT EXISTS "
             "uq_stock_metric_stock_date "
             "ON stock_metrics (stock_code, measured_at)"

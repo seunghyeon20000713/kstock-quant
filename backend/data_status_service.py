@@ -60,8 +60,43 @@ def get_data_status() -> dict:
                     if latest_successful_metric_run is not None
                     else None
                 ),
+                "last_successful_data_unavailable_count": (
+                    latest_successful_metric_run.data_unavailable_count
+                    if latest_successful_metric_run is not None
+                    else None
+                ),
+                "last_successful_transient_failure_count": (
+                    latest_successful_metric_run.transient_failure_count
+                    if latest_successful_metric_run is not None
+                    else None
+                ),
                 "latest_run_status": (
                     latest_metric_run.status if latest_metric_run is not None else None
+                ),
+                "latest_run_target_count": (
+                    latest_metric_run.target_count
+                    if latest_metric_run is not None
+                    else None
+                ),
+                "latest_run_success_count": (
+                    latest_metric_run.success_count
+                    if latest_metric_run is not None
+                    else None
+                ),
+                "latest_run_failure_count": (
+                    latest_metric_run.failure_count
+                    if latest_metric_run is not None
+                    else None
+                ),
+                "latest_run_data_unavailable_count": (
+                    latest_metric_run.data_unavailable_count
+                    if latest_metric_run is not None
+                    else None
+                ),
+                "latest_run_transient_failure_count": (
+                    latest_metric_run.transient_failure_count
+                    if latest_metric_run is not None
+                    else None
                 ),
             },
             "disclosures": {

@@ -80,13 +80,15 @@ def test_collection_failure_does_not_replace_latest_successful_snapshot(monkeypa
     monkeypatch.setattr(
         sync_sample_metrics,
         "get_latest_market_snapshots",
-        lambda stock_codes, start_date=None: ("20260102", snapshots),
+        lambda stock_codes, start_date=None, **kwargs: ("20260102", snapshots),
     )
     monkeypatch.setattr(
         sync_sample_metrics,
-        "get_top_kospi_universe",
-        lambda market_date, limit: universe,
+        "get_kospi_universe_candidates",
+        lambda market_date: universe,
     )
+    monkeypatch.setattr(sync_sample_metrics, "get_universe_size", lambda: 20)
+    monkeypatch.setattr(sync_sample_metrics.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(
         sync_sample_metrics,
         "collect_stock_metric",

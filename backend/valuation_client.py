@@ -3,6 +3,8 @@ from pathlib import Path
 
 import requests
 
+from metric_collection_errors import DataUnavailableError
+
 
 DART_FINANCIAL_STATEMENT_URL = (
     "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json"
@@ -110,6 +112,6 @@ def get_annual_valuation_inputs(
                 "financial_statement_type": financial_statement_type,
             }
 
-    raise RuntimeError(
+    raise DataUnavailableError(
         f"{corp_code}: OpenDART에서 EPS 또는 자본총계를 찾지 못했습니다."
     )

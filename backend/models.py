@@ -111,6 +111,16 @@ class MetricSyncRun(Base):
     target_count: Mapped[int] = mapped_column(Integer, nullable=False)
     success_count: Mapped[int] = mapped_column(Integer, nullable=False)
     failure_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    data_unavailable_count: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+    transient_failure_count: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
     status: Mapped[str] = mapped_column(String(20), index=True, nullable=False)
     error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 

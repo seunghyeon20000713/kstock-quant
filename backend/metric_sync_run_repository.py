@@ -15,6 +15,8 @@ def record_failed_metric_sync_run(
     target_count: int,
     success_count: int,
     error_summary: str,
+    data_unavailable_count: int = 0,
+    transient_failure_count: int = 0,
 ) -> None:
     """Persist only run metadata after a collection or publish failure."""
     db = SessionLocal()
@@ -29,6 +31,8 @@ def record_failed_metric_sync_run(
                     target_count=target_count,
                     success_count=success_count,
                     failure_count=target_count - success_count,
+                    data_unavailable_count=data_unavailable_count,
+                    transient_failure_count=transient_failure_count,
                     status="failed",
                     error_summary=error_summary,
                 )
@@ -45,6 +49,7 @@ def publish_successful_metric_sync(
     universe: list[dict],
     metrics: list[dict],
     rankings: list[dict],
+    data_unavailable_count: int = 0,
 ) -> int:
     """Atomically publish one complete, validated KOSPI ranking run."""
     db = SessionLocal()
@@ -58,6 +63,8 @@ def publish_successful_metric_sync(
                 target_count=len(universe),
                 success_count=len(metrics),
                 failure_count=0,
+                data_unavailable_count=data_unavailable_count,
+                transient_failure_count=0,
                 status="success",
                 error_summary=None,
             )

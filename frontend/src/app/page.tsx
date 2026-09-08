@@ -43,6 +43,9 @@ type DataStatus = {
     last_successful_count: number | null;
     last_successful_failure_count: number | null;
     latest_run_status: "success" | "failed" | null;
+    latest_run_target_count: number | null;
+    latest_run_success_count: number | null;
+    latest_run_failure_count: number | null;
   };
   disclosures: {
     last_success_at: string | null;
@@ -374,7 +377,9 @@ export default function Home() {
         {(dataStatus?.metrics.latest_run_status === "failed" ||
           dataStatus?.disclosures.latest_run_status === "failed") && (
           <p className="mb-6 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm font-bold text-amber-200">
-            최근 수집 확인 필요: 마지막 재무지표 수집이 완료되지 않았습니다. 이전 성공 데이터가 표시됩니다.
+            {dataStatus?.metrics.latest_run_status === "failed"
+              ? `최근 수집 확인 필요: 마지막 재무지표 수집이 완료되지 않았습니다 (목표/성공/실패 ${dataStatus.metrics.latest_run_target_count ?? "-"}/${dataStatus.metrics.latest_run_success_count ?? "-"}/${dataStatus.metrics.latest_run_failure_count ?? "-"}). 이전 성공 데이터가 표시됩니다.`
+              : "최근 수집 확인 필요: 마지막 공시 수집이 완료되지 않았습니다. 기존 저장 공시가 표시됩니다."}
           </p>
         )}
 
@@ -461,7 +466,7 @@ export default function Home() {
   </button>
 </div>
             <p className="mt-2 text-slate-400">
-              현재 분석 유니버스(최대 20개 종목) 안에서 최신 재무지표를 비교한 상대 점수입니다.
+              현재 분석 유니버스({rankings.length}개 종목) 안에서 최신 재무지표를 비교한 상대 점수입니다.
             </p>
             <p className="mt-1 text-xs text-slate-500">
               아래 점수와 주의 문구는 데이터 해석 보조 정보이며, 투자 추천 또는 매수·매도 지시가 아닙니다.
@@ -472,7 +477,7 @@ export default function Home() {
                 : "기본 전략(품질·가치·모멘텀 각 1/3)으로 표시됩니다. 로그인 후 전략을 저장할 수 있습니다."}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              개인 설정은 현재 20개 분석 유니버스 내 화면 정렬에만 적용되며 투자 추천이 아닙니다.
+              개인 설정은 현재 {rankings.length}개 분석 유니버스 내 화면 정렬에만 적용되며 투자 추천이 아닙니다.
             </p>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-400">
               <p>

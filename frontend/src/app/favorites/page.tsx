@@ -187,7 +187,7 @@ export default function FavoritesPage() {
           <h1 className="mt-3 text-4xl font-bold">내 관심 종목</h1>
           <p className="mt-2 text-slate-400">{user.email}님의 DB 저장 관심 종목입니다.</p>
           <p className="mt-1 text-xs text-slate-500">
-            점수와 주의 문구는 현재 분석 유니버스(최대 20개 종목)의 데이터 해석 보조 정보이며, 투자 추천이 아닙니다.
+            점수와 주의 문구는 현재 분석 유니버스({rankings.length}개 종목)의 데이터 해석 보조 정보이며, 투자 추천이 아닙니다.
           </p>
         </header>
 
