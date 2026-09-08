@@ -26,9 +26,35 @@ type Ranking = {
   total_score: number;
 };
 
+type DataStatus = {
+  metrics: {
+    last_successful_krx_market_date: string | null;
+    last_successful_finished_at: string | null;
+    last_successful_target_count: number | null;
+    last_successful_count: number | null;
+    last_successful_failure_count: number | null;
+    latest_run_status: "success" | "failed" | null;
+  };
+  disclosures: {
+    last_success_at: string | null;
+    latest_received_at: string | null;
+    latest_run_status: "success" | "failed" | null;
+  };
+};
+
+function formatDataDate(value: string | null) {
+  if (!value) {
+    return "수집 이력 없음";
+  }
+
+  return value.replace("T", " ").slice(0, 16);
+}
+
 export default function Home() {
   const [rankings, setRankings] = useState<Ranking[]>([]);
   const [disclosures, setDisclosures] = useState<Disclosure[]>([]);
+  const [dataStatus, setDataStatus] = useState<DataStatus | null>(null);
+  const [dataStatusError, setDataStatusError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [showAllRankings, setShowAllRankings] = useState(false);
   const [sortMode, setSortMode] = useState<
@@ -46,9 +72,10 @@ export default function Home() {
   useEffect(() => {
     async function loadDashboard() {
       try {
-        const [rankingResponse, disclosureResponse] = await Promise.all([
+        const [rankingResponse, disclosureResponse, dataStatusResponse] = await Promise.all([
           apiFetch("/api/v1/rankings"),
           apiFetch("/api/v1/disclosures/stored"),
+          apiFetch("/api/v1/system/data-status"),
         ]);
 
         if (!rankingResponse.ok || !disclosureResponse.ok) {
@@ -60,6 +87,12 @@ export default function Home() {
 
         setRankings(rankingData.rankings ?? []);
         setDisclosures(disclosureData.disclosures ?? []);
+
+        if (dataStatusResponse.ok) {
+          setDataStatus(await dataStatusResponse.json());
+        } else {
+          setDataStatusError("수집 최신 상태를 불러오지 못했습니다.");
+        }
       } finally {
         setIsLoading(false);
       }
@@ -213,6 +246,19 @@ export default function Home() {
           </p>
         )}
 
+        {dataStatusError && (
+          <p className="mb-6 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">
+            {dataStatusError}
+          </p>
+        )}
+
+        {(dataStatus?.metrics.latest_run_status === "failed" ||
+          dataStatus?.disclosures.latest_run_status === "failed") && (
+          <p className="mb-6 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm font-bold text-amber-200">
+            최근 수집 확인 필요: 마지막 재무지표 수집이 완료되지 않았습니다. 이전 성공 데이터가 표시됩니다.
+          </p>
+        )}
+
         <section className="mb-10 grid gap-4 md:grid-cols-3">
           <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <p className="text-slate-400">랭킹 산출 종목</p>
@@ -289,6 +335,25 @@ export default function Home() {
             <p className="mt-2 text-slate-400">
               DB에 저장된 최신 재무지표를 비교해 계산합니다.
             </p>
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-400">
+              <p>
+                재무지표 기준일: {formatDataDate(dataStatus?.metrics.last_successful_krx_market_date ?? null)}
+              </p>
+              <p>
+                완료 시각: {formatDataDate(dataStatus?.metrics.last_successful_finished_at ?? null)}
+              </p>
+              <p>
+                대상/성공/실패: {dataStatus?.metrics.last_successful_target_count ?? "-"}/
+                {dataStatus?.metrics.last_successful_count ?? "-"}/
+                {dataStatus?.metrics.last_successful_failure_count ?? "-"}
+              </p>
+              <p>
+                공시 마지막 수집: {formatDataDate(dataStatus?.disclosures.last_success_at ?? null)}
+              </p>
+              <p>
+                최근 저장 공시 접수일: {formatDataDate(dataStatus?.disclosures.latest_received_at ?? null)}
+              </p>
+            </div>
             <div className="mt-5 flex flex-wrap gap-2">
   <button
     type="button"

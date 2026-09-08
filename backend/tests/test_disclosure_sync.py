@@ -8,7 +8,7 @@ import main as api_main
 from database import SessionLocal
 from disclosure_repository import save_disclosures_and_update_state
 from jobs import sync_disclosures
-from models import Disclosure, DisclosureSyncState
+from models import Disclosure, DisclosureSyncRun, DisclosureSyncState
 
 
 class FakeResponse:
@@ -111,6 +111,8 @@ def test_worker_failure_preserves_existing_data_and_state(monkeypatch, caplog):
     try:
         assert db.query(Disclosure).count() == 1
         assert db.get(DisclosureSyncState, "opendart").last_receipt_no == "202601010001"
+        failed_run = db.query(DisclosureSyncRun).filter_by(status="failed").one()
+        assert "mock OpenDART failure" in failed_run.error_summary
     finally:
         db.close()
     assert "기존 공시와 성공 수집 상태를 유지합니다" in caplog.text

@@ -5,7 +5,7 @@ from datetime import date, datetime
 from sqlalchemy import func, select
 
 from database import SessionLocal
-from models import Disclosure, DisclosureSyncState
+from models import Disclosure, DisclosureSyncRun, DisclosureSyncState
 
 
 DISCLOSURE_SOURCE = "opendart"
@@ -54,7 +54,11 @@ def disclosure_sync_lock():
         db.close()
 
 
-def save_disclosures_and_update_state(disclosures: list[dict]) -> int:
+def save_disclosures_and_update_state(
+    disclosures: list[dict],
+    *,
+    started_at: datetime | None = None,
+) -> int:
     """Persist new disclosures and the successful cursor in one transaction."""
     db = SessionLocal()
 
@@ -130,10 +134,41 @@ def save_disclosures_and_update_state(disclosures: list[dict]) -> int:
                     state.last_received_at = newest["received_at"]
                     state.last_receipt_no = newest["receipt_no"]
 
+            db.add(
+                DisclosureSyncRun(
+                    started_at=started_at or datetime.now(),
+                    finished_at=datetime.now(),
+                    status="success",
+                    error_summary=None,
+                )
+            )
+
         return saved_count
     except Exception:
         db.rollback()
         raise
+    finally:
+        db.close()
+
+
+def record_failed_disclosure_sync_run(
+    *,
+    started_at: datetime,
+    error_summary: str,
+) -> None:
+    """Persist failure metadata without changing disclosures or their cursor."""
+    db = SessionLocal()
+
+    try:
+        with db.begin():
+            db.add(
+                DisclosureSyncRun(
+                    started_at=started_at,
+                    finished_at=datetime.now(),
+                    status="failed",
+                    error_summary=error_summary,
+                )
+            )
     finally:
         db.close()
 

@@ -53,6 +53,16 @@ class DisclosureSyncState(Base):
     )
 
 
+class DisclosureSyncRun(Base):
+    __tablename__ = "disclosure_sync_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    finished_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), index=True, nullable=False)
+    error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class Stock(Base):
     __tablename__ = "stocks"
 

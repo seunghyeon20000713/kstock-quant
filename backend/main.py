@@ -14,6 +14,7 @@ from auth_service import (
     verify_password,
 )
 from auth_dependencies import get_current_user
+from data_status_service import get_data_status
 from disclosure_repository import get_saved_disclosures
 from ranking_service import get_latest_rankings, get_ranking_detail
 from ranking_snapshot_repository import get_ranking_history
@@ -219,6 +220,11 @@ def recent_disclosures():
         "total_count": len(disclosures),
         "disclosures": disclosures,
     }
+
+
+@app.get("/api/v1/system/data-status")
+def data_status():
+    return get_data_status()
 
 
 @app.get("/api/v1/disclosures/stored")
