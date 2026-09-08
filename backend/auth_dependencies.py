@@ -1,23 +1,31 @@
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from auth_service import decode_access_token
+from auth_service import AUTH_COOKIE_NAME, decode_access_token
 from models import User
 from user_repository import get_user_by_id
 
 
-bearer_scheme = HTTPBearer()
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(
         bearer_scheme,
     ),
 ) -> User:
     try:
+        token = (
+            credentials.credentials
+            if credentials is not None
+            else request.cookies.get(AUTH_COOKIE_NAME)
+        )
+        if not token:
+            raise ValueError("로그인 토큰이 없습니다.")
         payload = decode_access_token(
-            credentials.credentials,
+            token,
         )
         user_id = int(payload["sub"])
     except (

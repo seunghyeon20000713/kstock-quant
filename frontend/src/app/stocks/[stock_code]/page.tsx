@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 
+import { apiFetch } from "@/lib/api";
+
 type RankingDetail = {
   company: string;
   rank: number;
@@ -25,8 +27,6 @@ type RankingHistoryItem = {
   value_score: number | null;
   momentum_score: number | null;
 };
-const API_BASE_URL = "http://localhost:8001";
-
 function ScoreCard({
   title,
   score,
@@ -79,17 +79,14 @@ export default function StockDetailPage() {
   const [ranking, setRanking] = useState<RankingDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [history, setHistory] = useState<RankingHistoryItem[]>([]);
-  const [showAllRankings, setShowAllRankings] = useState(false);
 
 
  useEffect(() => {
   async function loadRanking() {
     try {
       const [rankingResponse, historyResponse] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/v1/rankings/${params.stock_code}`),
-        fetch(
-          `${API_BASE_URL}/api/v1/rankings/${params.stock_code}/history`,
-        ),
+        apiFetch(`/api/v1/rankings/${params.stock_code}`),
+        apiFetch(`/api/v1/rankings/${params.stock_code}/history`),
       ]);
 
       const rankingData = await rankingResponse.json();

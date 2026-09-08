@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
+import { AuthPanel, type AuthUser } from "@/components/auth-panel";
+import { apiFetch, getApiError } from "@/lib/api";
+
 type Disclosure = {
   company: string;
   stock_code: string | null;
@@ -23,8 +26,6 @@ type Ranking = {
   total_score: number;
 };
 
-const API_BASE_URL = "http://localhost:8001";
-
 export default function Home() {
   const [rankings, setRankings] = useState<Ranking[]>([]);
   const [disclosures, setDisclosures] = useState<Disclosure[]>([]);
@@ -33,8 +34,12 @@ export default function Home() {
   const [sortMode, setSortMode] = useState<
   "total" | "quality" | "value" | "momentum"
 >("total");
-const [favoriteCodes, setFavoriteCodes] = useState<string[]>([]);
-const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [favoriteCodes, setFavoriteCodes] = useState<string[]>([]);
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [favoriteError, setFavoriteError] = useState("");
+  const [favoriteLoadingCode, setFavoriteLoadingCode] = useState<string | null>(null);
 
 
 
@@ -42,9 +47,13 @@ const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
     async function loadDashboard() {
       try {
         const [rankingResponse, disclosureResponse] = await Promise.all([
-          fetch(`${API_BASE_URL}/api/v1/rankings`),
-          fetch(`${API_BASE_URL}/api/v1/disclosures/stored`),
+          apiFetch("/api/v1/rankings"),
+          apiFetch("/api/v1/disclosures/stored"),
         ]);
+
+        if (!rankingResponse.ok || !disclosureResponse.ok) {
+          throw new Error("대시보드 데이터를 불러오지 못했습니다.");
+        }
 
         const rankingData = await rankingResponse.json();
         const disclosureData = await disclosureResponse.json();
@@ -58,37 +67,98 @@ const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
 
     loadDashboard();
   }, []);
-useEffect(() => {
-  const savedFavorites = localStorage.getItem("favorite_stock_codes");
 
-  if (savedFavorites) {
-    setFavoriteCodes(JSON.parse(savedFavorites));
+  useEffect(() => {
+    async function loadSession() {
+      try {
+        const response = await apiFetch("/api/v1/auth/me");
+        if (response.status === 401) {
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(await getApiError(response));
+        }
+        setUser(await response.json());
+      } catch {
+        setFavoriteError("로그인 상태를 확인하지 못했습니다.");
+      } finally {
+        setIsAuthLoading(false);
+      }
+    }
+
+    void loadSession();
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    async function loadFavorites() {
+      try {
+        const response = await apiFetch("/api/v1/users/me/favorites/");
+        if (!response.ok) {
+          throw new Error(await getApiError(response));
+        }
+        const data = await response.json();
+        setFavoriteCodes(data.favorites.map((favorite: { stock_code: string }) => favorite.stock_code));
+      } catch (error) {
+        setFavoriteError(
+          error instanceof Error ? error.message : "관심 종목을 불러오지 못했습니다.",
+        );
+      }
+    }
+
+    void loadFavorites();
+  }, [user]);
+
+  async function toggleFavorite(stockCode: string) {
+    if (!user) {
+      setFavoriteError("관심 종목은 로그인 후 저장할 수 있습니다.");
+      return;
+    }
+
+    const isFavorite = favoriteCodes.includes(stockCode);
+    setFavoriteLoadingCode(stockCode);
+    setFavoriteError("");
+
+    try {
+      const response = await apiFetch(
+        isFavorite
+          ? `/api/v1/users/me/favorites/${stockCode}`
+          : "/api/v1/users/me/favorites/",
+        isFavorite
+          ? { method: "DELETE" }
+          : {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ stock_code: stockCode }),
+            },
+      );
+      if (!response.ok) {
+        throw new Error(await getApiError(response));
+      }
+      setFavoriteCodes((currentCodes) =>
+        isFavorite
+          ? currentCodes.filter((code) => code !== stockCode)
+          : [...currentCodes, stockCode],
+      );
+    } catch (error) {
+      setFavoriteError(
+        error instanceof Error ? error.message : "관심 종목 저장에 실패했습니다.",
+      );
+    } finally {
+      setFavoriteLoadingCode(null);
+    }
   }
-}, []);
 
-function toggleFavorite(stockCode: string) {
-  setFavoriteCodes((currentCodes) => {
-    const nextCodes = currentCodes.includes(stockCode)
-      ? currentCodes.filter((code) => code !== stockCode)
-      : [...currentCodes, stockCode];
-
-    localStorage.setItem(
-      "favorite_stock_codes",
-      JSON.stringify(nextCodes),
-    );
-
-    return nextCodes;
-  });
-}
-const favoriteRankings = rankings.filter((ranking) =>
-  favoriteCodes.includes(ranking.stock_code),
-);  
-const rankingCandidates = showFavoritesOnly
-  ? rankings.filter((ranking) =>
-      favoriteCodes.includes(ranking.stock_code),
-    )
-  : rankings;
-const sortedRankings = [...rankingCandidates].sort((first, second) => {
+  const favoriteRankings = rankings.filter((ranking) =>
+    favoriteCodes.includes(ranking.stock_code),
+  );
+  const rankingCandidates = showFavoritesOnly
+    ? rankings.filter((ranking) => favoriteCodes.includes(ranking.stock_code))
+    : rankings;
+  const sortedRankings = [...rankingCandidates].sort((first, second) => {
   const scoreByMode = {
     total: "total_score",
     quality: "quality_score",
@@ -101,11 +171,11 @@ const sortedRankings = [...rankingCandidates].sort((first, second) => {
   const secondScore = second[scoreName] ?? -1;
 
   return secondScore - firstScore;
-});
+  });
 
-const visibleRankings = showAllRankings
-  ? sortedRankings
-  : sortedRankings.slice(0, 10);
+  const visibleRankings = showAllRankings
+    ? sortedRankings
+    : sortedRankings.slice(0, 10);
 
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-12 text-slate-100">
@@ -117,19 +187,40 @@ const visibleRankings = showAllRankings
             </p>
             <h1 className="text-4xl font-bold">국내주식 퀀트 대시보드</h1>
           </div>
-          <span className="rounded-full border border-cyan-400/40 px-4 py-2 text-sm text-cyan-300">
-            OpenDART 자동 수집 중
-          </span>
+          <div className="flex flex-col items-end gap-3">
+            <span className="rounded-full border border-cyan-400/40 px-4 py-2 text-sm text-cyan-300">
+              OpenDART 자동 수집 중
+            </span>
+            <AuthPanel
+              user={user}
+              isLoading={isAuthLoading}
+              onAuthenticated={(authenticatedUser) => {
+                setUser(authenticatedUser);
+                setFavoriteError("");
+              }}
+              onLoggedOut={() => {
+                setUser(null);
+                setFavoriteCodes([]);
+                setShowFavoritesOnly(false);
+              }}
+            />
+          </div>
         </header>
+
+        {favoriteError && (
+          <p className="mb-6 rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-200">
+            {favoriteError}
+          </p>
+        )}
 
         <section className="mb-10 grid gap-4 md:grid-cols-3">
           <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <p className="text-slate-400">랭킹 산출 종목</p>
             <p className="mt-2 text-4xl font-bold">{rankings.length}</p>
             <p className="mt-2 text-sm text-cyan-400">실제 지표 기반</p>
-<p className="mt-1 text-sm font-bold text-amber-300">
-  ★ 관심 종목 {favoriteCodes.length}개
-</p>  
+            <p className="mt-1 text-sm font-bold text-amber-300">
+              ★ 관심 종목 {favoriteCodes.length}개
+            </p>
           </article>
 
           <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -276,11 +367,16 @@ const visibleRankings = showAllRankings
 
   <button
     type="button"
-    onClick={() => toggleFavorite(ranking.stock_code)}
-    className="text-xl text-amber-300 transition hover:scale-110"
+    onClick={() => void toggleFavorite(ranking.stock_code)}
+    disabled={favoriteLoadingCode === ranking.stock_code}
+    className="text-xl text-amber-300 transition hover:scale-110 disabled:opacity-50"
     aria-label={`${ranking.company} 관심 종목 설정`}
   >
-    {favoriteCodes.includes(ranking.stock_code) ? "★" : "☆"}
+    {favoriteLoadingCode === ranking.stock_code
+      ? "…"
+      : favoriteCodes.includes(ranking.stock_code)
+        ? "★"
+        : "☆"}
   </button>
 </div>
                     <p className="mt-1 text-sm text-slate-400">

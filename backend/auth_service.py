@@ -12,8 +12,18 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
+AUTH_COOKIE_NAME = "kstock_access_token"
 
 password_hasher = PasswordHash.recommended()
+
+
+def is_auth_cookie_secure() -> bool:
+    """Allow HTTPS-only cookies in production while keeping localhost usable."""
+    return os.getenv("AUTH_COOKIE_SECURE", "false").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
 
 
 def get_jwt_secret_key() -> str:
