@@ -23,11 +23,32 @@ class Disclosure(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company: Mapped[str] = mapped_column(String(200), nullable=False)
     stock_code: Mapped[str | None] = mapped_column(String(6), nullable=True)
+    receipt_no: Mapped[str | None] = mapped_column(
+        String(20),
+        unique=True,
+        index=True,
+        nullable=True,
+    )
     report_name: Mapped[str] = mapped_column(Text, nullable=False)
     received_at: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=datetime.now,
+        nullable=False,
+    )
+
+
+class DisclosureSyncState(Base):
+    __tablename__ = "disclosure_sync_states"
+
+    source: Mapped[str] = mapped_column(String(50), primary_key=True)
+    last_success_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    last_received_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_receipt_no: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.now,
+        onupdate=datetime.now,
         nullable=False,
     )
 

@@ -1,24 +1,46 @@
-from dart_client import get_recent_disclosures
-from disclosure_repository import save_disclosures
+import logging
+
+from dart_client import get_disclosures_since
+from disclosure_repository import (
+    disclosure_sync_lock,
+    get_disclosure_sync_start_date,
+    save_disclosures_and_update_state,
+)
+
+
+logger = logging.getLogger(__name__)
 
 
 def main():
-    data = get_recent_disclosures()
+    with disclosure_sync_lock() as acquired:
+        if not acquired:
+            logger.info("다른 Worker가 OpenDART 공시를 수집 중이므로 이번 실행을 건너뜁니다.")
+            return 0
 
-    disclosures = [
-        {
-            "company": item.get("corp_name"),
-            "stock_code": item.get("stock_code"),
-            "report_name": item.get("report_nm"),
-            "received_at": item.get("rcept_dt"),
-        }
-        for item in data.get("list", [])
-    ]
+        start_date = get_disclosure_sync_start_date()
+        try:
+            items = get_disclosures_since(start_date)
+            disclosures = [
+                {
+                    "company": item.get("corp_name"),
+                    "stock_code": item.get("stock_code"),
+                    "receipt_no": item.get("rcept_no"),
+                    "report_name": item.get("report_nm"),
+                    "received_at": item.get("rcept_dt"),
+                }
+                for item in items
+            ]
+            saved_count = save_disclosures_and_update_state(disclosures)
+        except Exception:
+            logger.exception("OpenDART 공시 수집 실패; 기존 공시와 성공 수집 상태를 유지합니다.")
+            raise
 
-    saved_count = save_disclosures(disclosures)
-
-    print(f"OpenDART 공시 {len(disclosures)}건 확인")
-    print(f"새로 저장한 공시 {saved_count}건")
+        logger.info(
+            "OpenDART 공시 %s건 확인, 새 공시 %s건 저장",
+            len(disclosures),
+            saved_count,
+        )
+        return saved_count
 
 
 if __name__ == "__main__":

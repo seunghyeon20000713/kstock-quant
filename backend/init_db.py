@@ -10,6 +10,19 @@ Base.metadata.create_all(bind=engine)
 with engine.begin() as connection:
     connection.execute(
         text(
+            "ALTER TABLE disclosures "
+            "ADD COLUMN IF NOT EXISTS receipt_no VARCHAR(20)"
+        )
+    )
+    connection.execute(
+        text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_disclosures_receipt_no "
+            "ON disclosures (receipt_no) "
+            "WHERE receipt_no IS NOT NULL"
+        )
+    )
+    connection.execute(
+        text(
             "ALTER TABLE ranking_snapshots "
             "ADD COLUMN IF NOT EXISTS metric_sync_run_id INTEGER"
         )
