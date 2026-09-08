@@ -30,8 +30,12 @@ sample_metrics = [
 
 rankings = calculate_rankings(sample_metrics)
 
-for rank, item in enumerate(rankings, start=1):
-    print(
-        f"{rank}위 | {item['company']} | "
-        f"종합 점수 {item['total_score']}"
-    )
+def test_quant_scores_and_sorting():
+    assert [item["stock_code"] for item in rankings] == [
+        "000660",
+        "005930",
+        "005380",
+    ]
+    assert rankings[0]["total_score"] == 75.0
+    assert rankings[1]["total_score"] == 41.7
+    assert rankings[2]["total_score"] == 33.3
