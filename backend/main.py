@@ -1,10 +1,22 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, EmailStr, Field
 
+from auth_service import (
+    create_access_token,
+    hash_password,
+    verify_password,
+)
 from dart_client import get_recent_disclosures
 from disclosure_repository import get_saved_disclosures, save_disclosures
 from ranking_service import get_latest_rankings, get_ranking_detail
 from ranking_snapshot_repository import get_ranking_history
+from user_repository import create_user, get_user_by_email
+from favorite_router import router as favorite_router
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
 
 
 app = FastAPI(title="K-Stock Quant API")
@@ -16,7 +28,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+app.include_router(favorite_router)
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
 
 @app.get("/")
 def health_check():
@@ -26,6 +41,61 @@ def health_check():
     }
 
 
+@app.post(
+    "/api/v1/auth/register",
+    status_code=status.HTTP_201_CREATED,
+)
+def register_user(request: RegisterRequest):
+    email = str(request.email).lower()
+
+    if get_user_by_email(email) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="이미 가입된 이메일입니다.",
+        )
+
+    user = create_user(
+        email=email,
+        password_hash=hash_password(request.password),
+    )
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "message": "회원가입이 완료되었습니다.",
+    }
+
+@app.post("/api/v1/auth/login")
+def login_user(request: LoginRequest):
+    email = str(request.email).lower()
+    user = get_user_by_email(email)
+
+    if (
+        user is None
+        or not user.is_active
+        or not verify_password(
+            request.password,
+            user.password_hash,
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="이메일 또는 비밀번호가 올바르지 않습니다.",
+        )
+
+    access_token = create_access_token(
+        user_id=user.id,
+        email=user.email,
+    )
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": {
+            "id": user.id,
+            "email": user.email,
+        },
+    }
 @app.get("/api/v1/disclosures")
 def recent_disclosures():
     data = get_recent_disclosures()

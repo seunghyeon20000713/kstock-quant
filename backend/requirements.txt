@@ -5,3 +5,7 @@ python-dotenv
 sqlalchemy
 psycopg[binary]
 requests
+pwdlib[argon2]
+PyJWT
+python-multipart
+email-validator
