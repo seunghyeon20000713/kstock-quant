@@ -7,8 +7,7 @@ from auth_service import (
     hash_password,
     verify_password,
 )
-from dart_client import get_recent_disclosures
-from disclosure_repository import get_saved_disclosures, save_disclosures
+from disclosure_repository import get_saved_disclosures
 from ranking_service import get_latest_rankings, get_ranking_detail
 from ranking_snapshot_repository import get_ranking_history
 from user_repository import create_user, get_user_by_email
@@ -98,23 +97,10 @@ def login_user(request: LoginRequest):
     }
 @app.get("/api/v1/disclosures")
 def recent_disclosures():
-    data = get_recent_disclosures()
-    disclosures = [
-        {
-            "company": item.get("corp_name"),
-            "stock_code": item.get("stock_code"),
-            "report_name": item.get("report_nm"),
-            "received_at": item.get("rcept_dt"),
-        }
-        for item in data.get("list", [])
-    ]
-
-    saved_count = save_disclosures(disclosures)
+    disclosures = get_saved_disclosures()
 
     return {
-        "status": data.get("status"),
         "total_count": len(disclosures),
-        "saved_count": saved_count,
         "disclosures": disclosures,
     }
 

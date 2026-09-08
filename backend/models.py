@@ -51,6 +51,14 @@ class Stock(Base):
 class StockMetric(Base):
     __tablename__ = "stock_metrics"
 
+    __table_args__ = (
+        UniqueConstraint(
+            "stock_code",
+            "measured_at",
+            name="uq_stock_metric_stock_date",
+        ),
+    )
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     stock_code: Mapped[str] = mapped_column(String(6), index=True)
     measured_at: Mapped[date] = mapped_column(Date, nullable=False)
@@ -60,6 +68,20 @@ class StockMetric(Base):
     pbr: Mapped[float | None] = mapped_column(Float, nullable=True)
     momentum_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class MetricSyncRun(Base):
+    __tablename__ = "metric_sync_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    finished_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    krx_market_date: Mapped[date | None] = mapped_column(Date, index=True)
+    target_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    success_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), index=True, nullable=False)
+    error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class RankingSnapshot(Base):
@@ -74,6 +96,14 @@ class RankingSnapshot(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    metric_sync_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "metric_sync_runs.id",
+            name="fk_ranking_snapshots_metric_sync_run",
+        ),
+        index=True,
+        nullable=True,
+    )
     snapshot_date: Mapped[date] = mapped_column(Date, index=True)
     stock_code: Mapped[str] = mapped_column(String(6), index=True)
     rank: Mapped[int] = mapped_column(Integer, nullable=False)

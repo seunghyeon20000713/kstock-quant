@@ -1,11 +1,12 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from financial_client import get_profitability_indicators
 from market_client import get_latest_market_snapshots
-from metric_repository import save_stock_metric
-from ranking_service import get_latest_rankings
-from ranking_snapshot_repository import save_ranking_snapshots
-from stock_repository import save_stocks
+from metric_sync_run_repository import (
+    publish_successful_metric_sync,
+    record_failed_metric_sync_run,
+)
+from quant_scoring import calculate_rankings
 from universe_service import get_top_kospi_universe
 from valuation_client import get_annual_valuation_inputs
 
@@ -53,12 +54,12 @@ def calculate_momentum(
     return round((current_price / past_price - 1) * 100, 3)
 
 
-def sync_stock(
+def collect_stock_metric(
     stock_info: dict,
     current_snapshot: dict,
     past_snapshot: dict,
-) -> None:
-    measured_at, roe = get_roe(stock_info["corp_code"])
+) -> dict:
+    _, roe = get_roe(stock_info["corp_code"])
     valuation = get_annual_valuation_inputs(
         stock_info["corp_code"],
         BUSINESS_YEAR,
@@ -79,29 +80,23 @@ def sync_stock(
         past_price,
     )
 
-    save_stock_metric(
-        {
-            "stock_code": stock_info["stock_code"],
-            "measured_at": measured_at,
-            "roe": roe,
-            "eps": eps,
-            "per": per,
-            "pbr": pbr,
-            "momentum_score": momentum_score,
-            "total_score": None,
-        }
-    )
-
-    print(
-        f"{stock_info['company']} | "
-        f"ROE {roe} | "
-        f"PER {per} | "
-        f"PBR {pbr} | "
-        f"6개월 모멘텀 {momentum_score}% 저장 완료"
-    )
+    return {
+        "stock_code": stock_info["stock_code"],
+        "roe": roe,
+        "eps": eps,
+        "per": per,
+        "pbr": pbr,
+        "momentum_score": momentum_score,
+        "total_score": None,
+    }
 
 
 def main():
+    started_at = datetime.now()
+    current_date = None
+    universe: list[dict] = []
+    metrics: list[dict] = []
+
     current_market_date, _ = get_latest_market_snapshots(
         DATE_CHECK_STOCK_CODES,
     )
@@ -115,6 +110,21 @@ def main():
         current_market_date,
         UNIVERSE_SIZE,
     )
+    if len(universe) != UNIVERSE_SIZE:
+        error_summary = (
+            f"KOSPI 유니버스가 {UNIVERSE_SIZE}개 미만입니다: "
+            f"{len(universe)}개"
+        )
+        print(error_summary)
+        record_failed_metric_sync_run(
+            started_at=started_at,
+            finished_at=datetime.now(),
+            krx_market_date=current_date,
+            target_count=len(universe),
+            success_count=0,
+            error_summary=error_summary,
+        )
+        raise RuntimeError(error_summary)
     stock_codes = [
         stock["stock_code"]
         for stock in universe
@@ -129,32 +139,80 @@ def main():
         start_date=current_date - timedelta(days=MOMENTUM_LOOKBACK_DAYS),
     )
 
-    save_stocks(universe)
-
     print(f"현재 종가 기준일: {current_market_date}")
     print(f"모멘텀 비교 기준일: {past_market_date}")
     print(f"분석 대상 종목 수: {len(universe)}")
+
+    failures: list[str] = []
 
     for stock_info in universe:
         stock_code = stock_info["stock_code"]
 
         try:
-            sync_stock(
+            metric = collect_stock_metric(
                 stock_info,
                 current_snapshots[stock_code],
                 past_snapshots[stock_code],
             )
+            metric["measured_at"] = current_date
+            metrics.append(metric)
         except Exception as error:
-            print(
-                f"{stock_info['company']} 저장 실패: {error}"
-            )
+            failures.append(f"{stock_code}({stock_info['company']}): {error}")
 
-    rankings = get_latest_rankings()
-    save_ranking_snapshots(current_date, rankings)
+    if failures:
+        error_summary = "; ".join(failures)
+        print(f"지표 수집 실패 {len(failures)}건: {error_summary}")
+        record_failed_metric_sync_run(
+            started_at=started_at,
+            finished_at=datetime.now(),
+            krx_market_date=current_date,
+            target_count=len(universe),
+            success_count=len(metrics),
+            error_summary=error_summary,
+        )
+        raise RuntimeError(
+            f"전체 {len(universe)}개 중 {len(failures)}개 수집 실패"
+        )
+
+    rankings = calculate_rankings(
+        [
+            {
+                "company": stock["company"],
+                "stock_code": metric["stock_code"],
+                "roe": metric["roe"],
+                "per": metric["per"],
+                "pbr": metric["pbr"],
+                "momentum_score": metric["momentum_score"],
+            }
+            for stock, metric in zip(universe, metrics, strict=True)
+        ]
+    )
+
+    try:
+        run_id = publish_successful_metric_sync(
+            started_at=started_at,
+            finished_at=datetime.now(),
+            krx_market_date=current_date,
+            universe=universe,
+            metrics=metrics,
+            rankings=rankings,
+        )
+    except Exception as error:
+        error_summary = f"발행 트랜잭션 실패: {error}"
+        print(error_summary)
+        record_failed_metric_sync_run(
+            started_at=started_at,
+            finished_at=datetime.now(),
+            krx_market_date=current_date,
+            target_count=len(universe),
+            success_count=len(metrics),
+            error_summary=error_summary,
+        )
+        raise
 
     print(
         f"{current_market_date} 기준 "
-        f"랭킹 스냅샷 {len(rankings)}개 저장 완료"
+        f"랭킹 스냅샷 {len(rankings)}개 저장 완료 (run_id={run_id})"
     )
 
 

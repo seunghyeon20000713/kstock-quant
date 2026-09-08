@@ -1,16 +1,21 @@
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from models import Stock
 
 
-def save_stocks(stocks: list[dict]) -> int:
+def save_stocks(
+    stocks: list[dict],
+    db: Session | None = None,
+) -> int:
     saved_count = 0
-    db = SessionLocal()
+    owns_session = db is None
+    session = db or SessionLocal()
 
     try:
         for item in stocks:
-            existing = db.scalar(
+            existing = session.scalar(
                 select(Stock).where(Stock.corp_code == item["corp_code"])
             )
 
@@ -20,7 +25,7 @@ def save_stocks(stocks: list[dict]) -> int:
                 existing.market = item.get("market")
                 continue
 
-            db.add(
+            session.add(
                 Stock(
                     stock_code=item["stock_code"],
                     corp_code=item["corp_code"],
@@ -30,8 +35,13 @@ def save_stocks(stocks: list[dict]) -> int:
             )
             saved_count += 1
 
-        db.commit()
+        if owns_session:
+            session.commit()
         return saved_count
-
+    except Exception:
+        if owns_session:
+            session.rollback()
+        raise
     finally:
-        db.close()
+        if owns_session:
+            session.close()

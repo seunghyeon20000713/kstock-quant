@@ -1,32 +1,51 @@
-from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from models import StockMetric
 
 
-def save_stock_metric(metric: dict) -> None:
-    db = SessionLocal()
+def save_stock_metrics_batch(
+    metrics: list[dict],
+    db: Session | None = None,
+) -> None:
+    """Insert or update an entire validated metric set atomically."""
+    if not metrics:
+        return
+
+    owns_session = db is None
+    session = db or SessionLocal()
 
     try:
-        existing = db.scalar(
-            select(StockMetric).where(
-                StockMetric.stock_code == metric["stock_code"],
-                StockMetric.measured_at == metric["measured_at"],
+        statement = insert(StockMetric).values(metrics)
+        update_columns = {
+            column: getattr(statement.excluded, column)
+            for column in (
+                "roe",
+                "eps",
+                "per",
+                "pbr",
+                "momentum_score",
+                "total_score",
             )
+        }
+        statement = statement.on_conflict_do_update(
+            index_elements=["stock_code", "measured_at"],
+            set_=update_columns,
         )
+        session.execute(statement)
 
-        if existing:
-            existing.roe = metric.get("roe")
-            existing.eps = metric.get("eps")
-            existing.per = metric.get("per")
-            existing.pbr = metric.get("pbr")
-            existing.momentum_score = metric.get("momentum_score")
-            existing.total_score = metric.get("total_score")
-        else:
-            db.add(StockMetric(**metric))
-
-        db.commit()
-
+        if owns_session:
+            session.commit()
+    except Exception:
+        if owns_session:
+            session.rollback()
+        raise
     finally:
-        db.close()
-            
+        if owns_session:
+            session.close()
+
+
+def save_stock_metric(metric: dict) -> None:
+    """Backward-compatible single-metric entry point."""
+    save_stock_metrics_batch([metric])

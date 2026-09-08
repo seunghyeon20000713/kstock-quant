@@ -1,6 +1,8 @@
 from datetime import date
 
 from sqlalchemy import desc, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from models import RankingSnapshot
@@ -9,42 +11,50 @@ from models import RankingSnapshot
 def save_ranking_snapshots(
     snapshot_date: date,
     rankings: list[dict],
+    metric_sync_run_id: int | None = None,
+    db: Session | None = None,
 ) -> None:
-    db = SessionLocal()
+    owns_session = db is None
+    session = db or SessionLocal()
 
     try:
-        for rank, ranking in enumerate(rankings, start=1):
-            existing = db.scalar(
-                select(RankingSnapshot).where(
-                    RankingSnapshot.snapshot_date == snapshot_date,
-                    RankingSnapshot.stock_code == ranking["stock_code"],
-                )
-            )
-
-            values = {
+        values = [
+            {
+                "snapshot_date": snapshot_date,
+                "stock_code": ranking["stock_code"],
+                "metric_sync_run_id": metric_sync_run_id,
                 "rank": rank,
                 "total_score": ranking["total_score"],
                 "quality_score": ranking.get("quality_score"),
                 "value_score": ranking.get("value_score"),
                 "momentum_score": ranking.get("momentum_component"),
             }
+            for rank, ranking in enumerate(rankings, start=1)
+        ]
+        if values:
+            statement = insert(RankingSnapshot).values(values)
+            statement = statement.on_conflict_do_update(
+                index_elements=["snapshot_date", "stock_code"],
+                set_={
+                    "metric_sync_run_id": statement.excluded.metric_sync_run_id,
+                    "rank": statement.excluded.rank,
+                    "total_score": statement.excluded.total_score,
+                    "quality_score": statement.excluded.quality_score,
+                    "value_score": statement.excluded.value_score,
+                    "momentum_score": statement.excluded.momentum_score,
+                },
+            )
+            session.execute(statement)
 
-            if existing:
-                for field_name, value in values.items():
-                    setattr(existing, field_name, value)
-            else:
-                db.add(
-                    RankingSnapshot(
-                        snapshot_date=snapshot_date,
-                        stock_code=ranking["stock_code"],
-                        **values,
-                    )
-                )
-
-        db.commit()
-
+        if owns_session:
+            session.commit()
+    except Exception:
+        if owns_session:
+            session.rollback()
+        raise
     finally:
-        db.close()
+        if owns_session:
+            session.close()
 
 
 def get_ranking_history(
