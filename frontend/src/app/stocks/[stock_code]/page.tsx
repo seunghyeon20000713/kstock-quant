@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 
-import { apiFetch } from "@/lib/api";
+import { type AuthUser } from "@/components/auth-panel";
+import { apiFetch, getApiError } from "@/lib/api";
 
 type RankingDetail = {
   company: string;
@@ -79,6 +80,11 @@ export default function StockDetailPage() {
   const [ranking, setRanking] = useState<RankingDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [history, setHistory] = useState<RankingHistoryItem[]>([]);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [isFavoriteLoading, setIsFavoriteLoading] = useState(false);
+  const [favoriteMessage, setFavoriteMessage] = useState("");
 
 
  useEffect(() => {
@@ -101,6 +107,117 @@ export default function StockDetailPage() {
 
   loadRanking();
 }, [params.stock_code]);
+
+  useEffect(() => {
+    async function loadSession() {
+      try {
+        const response = await apiFetch("/api/v1/auth/me");
+        if (response.status === 401) {
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(await getApiError(response));
+        }
+        setUser(await response.json());
+      } catch {
+        setFavoriteMessage("로그인 상태를 확인하지 못했습니다.");
+      } finally {
+        setIsAuthLoading(false);
+      }
+    }
+
+    void loadSession();
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    async function loadFavoriteStatus() {
+      setIsFavoriteLoading(true);
+      try {
+        const response = await apiFetch("/api/v1/users/me/favorites/");
+        if (!response.ok) {
+          throw new Error(await getApiError(response));
+        }
+        const data = await response.json();
+        setIsFavorite(
+          data.favorites.some(
+            (favorite: { stock_code: string }) =>
+              favorite.stock_code === params.stock_code,
+          ),
+        );
+      } catch (error) {
+        setFavoriteMessage(
+          error instanceof Error
+            ? error.message
+            : "관심 종목 상태를 불러오지 못했습니다.",
+        );
+      } finally {
+        setIsFavoriteLoading(false);
+      }
+    }
+
+    void loadFavoriteStatus();
+  }, [params.stock_code, user]);
+
+  async function toggleFavorite() {
+    if (isAuthLoading) {
+      setFavoriteMessage("로그인 상태를 확인 중입니다. 잠시 후 다시 시도해 주세요.");
+      return;
+    }
+    if (!user) {
+      setFavoriteMessage("관심 종목은 로그인 후 저장할 수 있습니다.");
+      return;
+    }
+
+    setIsFavoriteLoading(true);
+    setFavoriteMessage("");
+    try {
+      const response = await apiFetch(
+        isFavorite
+          ? `/api/v1/users/me/favorites/${params.stock_code}`
+          : "/api/v1/users/me/favorites/",
+        isFavorite
+          ? { method: "DELETE" }
+          : {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ stock_code: params.stock_code }),
+            },
+      );
+
+      if (response.status === 401) {
+        setUser(null);
+        setIsFavorite(false);
+        setFavoriteMessage("로그인이 만료되었습니다. 다시 로그인해 주세요.");
+        return;
+      }
+      if (!response.ok) {
+        throw new Error(await getApiError(response));
+      }
+
+      const result = await response.json();
+      if (isFavorite) {
+        setIsFavorite(false);
+        setFavoriteMessage(
+          result.deleted ? "관심 종목에서 해제했습니다." : "이미 해제된 종목입니다.",
+        );
+      } else {
+        setIsFavorite(true);
+        setFavoriteMessage(
+          result.created ? "관심 종목에 추가했습니다." : "이미 관심 종목에 저장되어 있습니다.",
+        );
+      }
+    } catch (error) {
+      setFavoriteMessage(
+        error instanceof Error ? error.message : "관심 종목 저장에 실패했습니다.",
+      );
+    } finally {
+      setIsFavoriteLoading(false);
+    }
+  }
 
   if (isLoading) {
     return (
@@ -148,6 +265,27 @@ const rankChange =
           <h1 className="mt-3 text-4xl font-bold">
             {ranking.company}
           </h1>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void toggleFavorite()}
+              disabled={isFavoriteLoading}
+              className={`rounded-lg px-4 py-2 text-sm font-bold transition disabled:opacity-50 ${
+                isFavorite
+                  ? "border border-amber-300 bg-amber-300 text-slate-950"
+                  : "border border-amber-300/60 text-amber-200 hover:bg-amber-300/10"
+              }`}
+            >
+              {isFavoriteLoading
+                ? "처리 중..."
+                : isFavorite
+                  ? "★ 관심 종목 해제"
+                  : "☆ 관심 종목 추가"}
+            </button>
+            {favoriteMessage && (
+              <p className="text-sm text-amber-200">{favoriteMessage}</p>
+            )}
+          </div>
           <p className="mt-2 text-slate-400">
   종목코드 {ranking.stock_code} · 퀀트 총점{" "}
   {ranking.total_score.toFixed(1)}점

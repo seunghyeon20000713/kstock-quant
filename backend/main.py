@@ -1,8 +1,9 @@
 import os
 
-from fastapi import Depends, FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.exc import IntegrityError
 
 from auth_service import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -16,6 +17,11 @@ from auth_dependencies import get_current_user
 from disclosure_repository import get_saved_disclosures
 from ranking_service import get_latest_rankings, get_ranking_detail
 from ranking_snapshot_repository import get_ranking_history
+from login_failure_repository import (
+    clear_login_failures,
+    is_login_locked,
+    record_failed_login,
+)
 from user_repository import create_user, get_user_by_email
 from favorite_router import router as favorite_router
 from models import User
@@ -60,10 +66,16 @@ def register_user(request: RegisterRequest):
             detail="이미 가입된 이메일입니다.",
         )
 
-    user = create_user(
-        email=email,
-        password_hash=hash_password(request.password),
-    )
+    try:
+        user = create_user(
+            email=email,
+            password_hash=hash_password(request.password),
+        )
+    except IntegrityError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="이미 가입된 이메일입니다.",
+        )
 
     return {
         "id": user.id,
@@ -71,9 +83,21 @@ def register_user(request: RegisterRequest):
         "message": "회원가입이 완료되었습니다.",
     }
 
+def get_client_ip(request: Request) -> str:
+    return request.client.host if request.client is not None else "unknown"
+
+
 @app.post("/api/v1/auth/login")
-def login_user(request: LoginRequest, response: Response):
+def login_user(request: LoginRequest, response: Response, client_request: Request):
     email = str(request.email).lower()
+    client_ip = get_client_ip(client_request)
+
+    if is_login_locked(email, client_ip):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+        )
+
     user = get_user_by_email(email)
 
     if (
@@ -84,10 +108,13 @@ def login_user(request: LoginRequest, response: Response):
             user.password_hash,
         )
     ):
+        record_failed_login(email, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="이메일 또는 비밀번호가 올바르지 않습니다.",
         )
+
+    clear_login_failures(email, client_ip)
 
     access_token = create_access_token(
         user_id=user.id,

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import pytest
 from fastapi import HTTPException, Response
+from sqlalchemy.exc import IntegrityError
 from starlette.requests import Request
 
 from auth_service import (
@@ -14,11 +15,26 @@ from auth_service import (
     verify_password,
 )
 from auth_dependencies import get_current_user
+import main
 from main import LoginRequest, RegisterRequest, login_user, register_user
+from database import SessionLocal
+from models import LoginFailure
 
 
 def unauthenticated_request() -> Request:
     return Request({"type": "http", "headers": [], "method": "GET", "path": "/"})
+
+
+def request_from_ip(client_ip: str) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "headers": [],
+            "method": "POST",
+            "path": "/api/v1/auth/login",
+            "client": (client_ip, 12345),
+        }
+    )
 
 
 def test_password_hash_verification():
@@ -48,7 +64,7 @@ def test_jwt_creation_validation_and_expiration_rejection():
         decode_access_token(expired_token)
 
 
-def test_register_duplicate_email_returns_conflict():
+def test_register_duplicate_email_returns_conflict(monkeypatch):
     payload = RegisterRequest(
         email="duplicate@example.com",
         password="safe-test-password",
@@ -59,6 +75,19 @@ def test_register_duplicate_email_returns_conflict():
     with pytest.raises(HTTPException) as error:
         register_user(payload)
     assert error.value.status_code == 409
+
+    monkeypatch.setattr(main, "get_user_by_email", lambda email: None)
+    monkeypatch.setattr(
+        main,
+        "create_user",
+        lambda **kwargs: (_ for _ in ()).throw(
+            IntegrityError("INSERT", {}, RuntimeError("duplicate"))
+        ),
+    )
+    with pytest.raises(HTTPException) as error:
+        register_user(payload)
+    assert error.value.status_code == 409
+    assert error.value.detail == "이미 가입된 이메일입니다."
 
 
 def test_login_success_sets_httponly_cookie_and_login_failure():
@@ -72,6 +101,7 @@ def test_login_success_sets_httponly_cookie_and_login_failure():
     success = login_user(
         LoginRequest(email=payload.email, password=payload.password),
         response,
+        request_from_ip("203.0.113.10"),
     )
 
     assert success["user"]["email"] == str(payload.email)
@@ -82,8 +112,68 @@ def test_login_success_sets_httponly_cookie_and_login_failure():
         login_user(
             LoginRequest(email=payload.email, password="wrong-password"),
             Response(),
+            request_from_ip("203.0.113.10"),
         )
     assert error.value.status_code == 401
+
+
+def test_five_login_failures_lock_the_email_and_ip_combination():
+    payload = RegisterRequest(
+        email="locked@example.com",
+        password="safe-test-password",
+    )
+    register_user(payload)
+    client_request = request_from_ip("203.0.113.20")
+
+    for _ in range(5):
+        with pytest.raises(HTTPException) as error:
+            login_user(
+                LoginRequest(email=payload.email, password="wrong-password"),
+                Response(),
+                client_request,
+            )
+        assert error.value.status_code == 401
+
+    with pytest.raises(HTTPException) as error:
+        login_user(
+            LoginRequest(email=payload.email, password=payload.password),
+            Response(),
+            client_request,
+        )
+    assert error.value.status_code == 429
+
+
+def test_successful_login_clears_failure_state_for_same_email_and_ip():
+    payload = RegisterRequest(
+        email="reset@example.com",
+        password="safe-test-password",
+    )
+    register_user(payload)
+    client_request = request_from_ip("203.0.113.30")
+
+    for _ in range(2):
+        with pytest.raises(HTTPException):
+            login_user(
+                LoginRequest(email=payload.email, password="wrong-password"),
+                Response(),
+                client_request,
+            )
+
+    login_user(
+        LoginRequest(email=payload.email, password=payload.password),
+        Response(),
+        client_request,
+    )
+
+    db = SessionLocal()
+    try:
+        failure = db.query(LoginFailure).one()
+        assert failure.email == "reset@example.com"
+        assert failure.client_ip == "203.0.113.30"
+        assert failure.failure_count == 0
+        assert failure.locked_until is None
+    finally:
+        db.close()
 
 
 def test_favorites_requires_authentication():

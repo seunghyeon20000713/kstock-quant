@@ -157,6 +157,32 @@ class User(Base):
     )
 
 
+class LoginFailure(Base):
+    __tablename__ = "login_failures"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "email",
+            "client_ip",
+            name="uq_login_failure_email_ip",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), index=True, nullable=False)
+    client_ip: Mapped[str] = mapped_column(String(45), nullable=False)
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    first_failed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_failed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.now,
+        onupdate=datetime.now,
+        nullable=False,
+    )
+
+
 class UserFavorite(Base):
     __tablename__ = "user_favorites"
 

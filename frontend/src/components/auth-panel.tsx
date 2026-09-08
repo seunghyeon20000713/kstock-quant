@@ -1,6 +1,13 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import {
+  FormEvent,
+  MouseEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { apiFetch, getApiError } from "@/lib/api";
 
@@ -22,33 +29,69 @@ export function AuthPanel({
   onAuthenticated,
   onLoggedOut,
 }: AuthPanelProps) {
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState("");
+  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [registerEmail, setRegisterEmail] = useState("");
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [registerMessage, setRegisterMessage] = useState("");
+  const [isRegistering, setIsRegistering] = useState(false);
+  const registerButtonRef = useRef<HTMLButtonElement>(null);
+  const registerEmailRef = useRef<HTMLInputElement>(null);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  const closeRegisterModal = useCallback(() => {
+    if (isRegistering) {
+      return;
+    }
+    setIsRegisterOpen(false);
+    setRegisterMessage("");
+    setPasswordConfirmation("");
+    requestAnimationFrame(() => registerButtonRef.current?.focus());
+  }, [isRegistering]);
+
+  useEffect(() => {
+    if (!isRegisterOpen) {
+      return;
+    }
+
+    registerEmailRef.current?.focus();
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        closeRegisterModal();
+      }
+    }
+
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [isRegisterOpen, closeRegisterModal]);
+
+  function openRegisterModal() {
+    setRegisterMessage("");
+    setIsRegisterOpen(true);
+  }
+
+  function closeOnBackdrop(event: MouseEvent<HTMLDivElement>) {
+    if (event.target === event.currentTarget) {
+      closeRegisterModal();
+    }
+  }
+
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSubmitting(true);
     setMessage("");
 
     try {
-      const response = await apiFetch(`/api/v1/auth/${mode}`, {
+      const response = await apiFetch("/api/v1/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-
       if (!response.ok) {
         throw new Error(await getApiError(response));
-      }
-
-      if (mode === "register") {
-        setMode("login");
-        setPassword("");
-        setMessage("가입되었습니다. 로그인해 주세요.");
-        return;
       }
 
       const data = await response.json();
@@ -56,10 +99,61 @@ export function AuthPanel({
       setPassword("");
     } catch (error) {
       setMessage(
-        error instanceof Error ? error.message : "인증 요청에 실패했습니다.",
+        error instanceof Error ? error.message : "로그인 요청에 실패했습니다.",
       );
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function submitRegistration(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRegisterMessage("");
+
+    if (registerPassword.length < 8) {
+      setRegisterMessage("비밀번호는 8자 이상이어야 합니다.");
+      return;
+    }
+    if (registerPassword !== passwordConfirmation) {
+      setRegisterMessage("비밀번호 확인이 일치하지 않습니다.");
+      return;
+    }
+
+    setIsRegistering(true);
+    try {
+      const registerResponse = await apiFetch("/api/v1/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: registerEmail, password: registerPassword }),
+      });
+      if (!registerResponse.ok) {
+        throw new Error(await getApiError(registerResponse));
+      }
+
+      // Registration does not issue a token, so immediately use the existing
+      // login flow to establish the HttpOnly authentication cookie.
+      const loginResponse = await apiFetch("/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: registerEmail, password: registerPassword }),
+      });
+      if (!loginResponse.ok) {
+        throw new Error(await getApiError(loginResponse));
+      }
+
+      const data = await loginResponse.json();
+      onAuthenticated(data.user);
+      setIsRegisterOpen(false);
+      setRegisterEmail("");
+      setRegisterPassword("");
+      setPasswordConfirmation("");
+      requestAnimationFrame(() => registerButtonRef.current?.focus());
+    } catch (error) {
+      setRegisterMessage(
+        error instanceof Error ? error.message : "회원가입 요청에 실패했습니다.",
+      );
+    } finally {
+      setIsRegistering(false);
     }
   }
 
@@ -106,45 +200,125 @@ export function AuthPanel({
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-center justify-end gap-2">
-      <input
-        type="email"
-        value={email}
-        onChange={(event) => setEmail(event.target.value)}
-        placeholder="이메일"
-        autoComplete="email"
-        required
-        className="w-36 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-      />
-      <input
-        type="password"
-        value={password}
-        onChange={(event) => setPassword(event.target.value)}
-        placeholder="비밀번호"
-        autoComplete={mode === "login" ? "current-password" : "new-password"}
-        minLength={8}
-        maxLength={128}
-        required
-        className="w-32 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
-      />
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-50"
+    <>
+      <form
+        onSubmit={submitLogin}
+        className="flex flex-wrap items-center justify-end gap-2"
       >
-        {isSubmitting ? "처리 중" : mode === "login" ? "로그인" : "가입"}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          setMode(mode === "login" ? "register" : "login");
-          setMessage("");
-        }}
-        className="text-sm text-cyan-300 hover:text-cyan-200"
-      >
-        {mode === "login" ? "회원가입" : "로그인으로"}
-      </button>
-      {message && <p className="basis-full text-right text-sm text-rose-300">{message}</p>}
-    </form>
+        <input
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="이메일"
+          autoComplete="email"
+          required
+          className="w-36 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+        />
+        <input
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          placeholder="비밀번호"
+          autoComplete="current-password"
+          minLength={8}
+          maxLength={128}
+          required
+          className="w-32 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+        />
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-50"
+        >
+          {isSubmitting ? "처리 중" : "로그인"}
+        </button>
+        <button
+          ref={registerButtonRef}
+          type="button"
+          onClick={openRegisterModal}
+          className="text-sm text-cyan-300 hover:text-cyan-200"
+        >
+          회원가입
+        </button>
+        {message && (
+          <p className="basis-full text-right text-sm text-rose-300">{message}</p>
+        )}
+      </form>
+
+      {isRegisterOpen && (
+        <div
+          role="presentation"
+          onClick={closeOnBackdrop}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="register-title"
+            className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="register-title" className="text-xl font-bold text-slate-100">
+                회원가입
+              </h2>
+              <button
+                type="button"
+                onClick={closeRegisterModal}
+                disabled={isRegistering}
+                aria-label="회원가입 모달 닫기"
+                className="text-xl text-slate-400 hover:text-slate-100 disabled:opacity-50"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={submitRegistration} className="mt-5 space-y-4">
+              <input
+                ref={registerEmailRef}
+                type="email"
+                value={registerEmail}
+                onChange={(event) => setRegisterEmail(event.target.value)}
+                placeholder="이메일"
+                autoComplete="email"
+                required
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+              />
+              <input
+                type="password"
+                value={registerPassword}
+                onChange={(event) => setRegisterPassword(event.target.value)}
+                placeholder="비밀번호 (8자 이상)"
+                autoComplete="new-password"
+                maxLength={128}
+                required
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+              />
+              <input
+                type="password"
+                value={passwordConfirmation}
+                onChange={(event) => setPasswordConfirmation(event.target.value)}
+                placeholder="비밀번호 확인"
+                autoComplete="new-password"
+                maxLength={128}
+                required
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+              />
+              {registerMessage && (
+                <p className="text-sm text-rose-300" role="alert">
+                  {registerMessage}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={isRegistering}
+                className="w-full rounded-lg bg-cyan-400 px-4 py-2 font-bold text-slate-950 disabled:opacity-50"
+              >
+                {isRegistering ? "가입 처리 중..." : "가입하기"}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
+    </>
   );
 }
