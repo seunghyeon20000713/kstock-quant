@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 
 import { type AuthUser } from "@/components/auth-panel";
@@ -32,6 +32,149 @@ type RankingHistoryItem = {
   value_score: number | null;
   momentum_score: number | null;
 };
+
+type TrendChartProps = {
+  title: string;
+  history: RankingHistoryItem[];
+  valueKey: "rank" | "total_score";
+};
+
+function RankingTrendChart({ title, history, valueKey }: TrendChartProps) {
+  const [selectedIndex, setSelectedIndex] = useState(history.length - 1);
+  const pointRefs = useRef<Array<SVGCircleElement | null>>([]);
+  const width = 640;
+  const height = 220;
+  const padding = { top: 20, right: 20, bottom: 36, left: 42 };
+  const chartWidth = width - padding.left - padding.right;
+  const chartHeight = height - padding.top - padding.bottom;
+  const maxRank = Math.max(...history.map((item) => item.rank), 1);
+  const selected = history[selectedIndex] ?? history[history.length - 1];
+  const valueText = (item: RankingHistoryItem) =>
+    valueKey === "rank"
+      ? `${item.rank}위`
+      : `${item.total_score.toFixed(1)}점`;
+  const pointCoordinates = history.map((item, index) => {
+    const x = padding.left + (chartWidth * index) / (history.length - 1);
+    const y =
+      valueKey === "rank"
+        ? padding.top + (chartHeight * (item.rank - 1)) / Math.max(maxRank - 1, 1)
+        : padding.top + (chartHeight * (100 - item.total_score)) / 100;
+    return { x, y };
+  });
+  const linePath = pointCoordinates
+    .map(({ x, y }, index) => `${index === 0 ? "M" : "L"}${x} ${y}`)
+    .join(" ");
+  const topLabel = valueKey === "rank" ? "1위" : "100점";
+  const bottomLabel = valueKey === "rank" ? `${maxRank}위` : "0점";
+
+  function selectPoint(index: number) {
+    setSelectedIndex(index);
+  }
+
+  function moveFocus(index: number, direction: number) {
+    const nextIndex = Math.min(
+      Math.max(index + direction, 0),
+      history.length - 1,
+    );
+    pointRefs.current[nextIndex]?.focus();
+  }
+
+  return (
+    <figure className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+      <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-bold text-slate-100">{title}</span>
+        <span className="text-xs text-slate-400">
+          점에 마우스를 올리거나 Tab·방향키로 선택해 날짜별 값을 확인하세요.
+        </span>
+      </figcaption>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`${title}. 최근 ${history.length}개 이력`}
+        className="mt-3 h-auto w-full overflow-visible"
+      >
+        <line
+          x1={padding.left}
+          x2={width - padding.right}
+          y1={padding.top}
+          y2={padding.top}
+          stroke="#334155"
+        />
+        <line
+          x1={padding.left}
+          x2={width - padding.right}
+          y1={height - padding.bottom}
+          y2={height - padding.bottom}
+          stroke="#334155"
+        />
+        <text x="2" y={padding.top + 4} fill="#94a3b8" fontSize="12">
+          {topLabel}
+        </text>
+        <text x="2" y={height - padding.bottom + 4} fill="#94a3b8" fontSize="12">
+          {bottomLabel}
+        </text>
+        <path d={linePath} fill="none" stroke="#22d3ee" strokeWidth="3" />
+        {pointCoordinates.map(({ x, y }, index) => {
+          const item = history[index];
+          const label = `${item.snapshot_date}: ${valueText(item)}`;
+
+          return (
+            <circle
+              key={`${valueKey}-${item.snapshot_date}`}
+              ref={(element) => {
+                pointRefs.current[index] = element;
+              }}
+              cx={x}
+              cy={y}
+              r={selectedIndex === index ? 6 : 4}
+              fill={selectedIndex === index ? "#fbbf24" : "#22d3ee"}
+              stroke="#0f172a"
+              strokeWidth="2"
+              tabIndex={0}
+              role="img"
+              aria-label={label}
+              onMouseEnter={() => selectPoint(index)}
+              onFocus={() => selectPoint(index)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  moveFocus(index, -1);
+                }
+                if (event.key === "ArrowRight") {
+                  event.preventDefault();
+                  moveFocus(index, 1);
+                }
+              }}
+            >
+              <title>{label}</title>
+            </circle>
+          );
+        })}
+        <text
+          x={padding.left}
+          y={height - 8}
+          fill="#94a3b8"
+          fontSize="11"
+        >
+          {history[0].snapshot_date}
+        </text>
+        <text
+          x={width - padding.right}
+          y={height - 8}
+          fill="#94a3b8"
+          fontSize="11"
+          textAnchor="end"
+        >
+          {history[history.length - 1].snapshot_date}
+        </text>
+      </svg>
+      <p className="mt-2 text-sm text-cyan-200" aria-live="polite">
+        선택: {selected.snapshot_date} · {valueText(selected)}
+      </p>
+    </figure>
+  );
+}
+
 function ScoreCard({
   title,
   score,
@@ -83,34 +226,57 @@ export default function StockDetailPage() {
   const params = useParams<{ stock_code: string }>();
   const [ranking, setRanking] = useState<RankingDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [detailError, setDetailError] = useState("");
   const [history, setHistory] = useState<RankingHistoryItem[]>([]);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
   const [isFavoriteLoading, setIsFavoriteLoading] = useState(false);
   const [favoriteMessage, setFavoriteMessage] = useState("");
-
-
- useEffect(() => {
-  async function loadRanking() {
+  const loadRanking = useCallback(async () => {
+    setIsLoading(true);
+    setDetailError("");
     try {
-      const [rankingResponse, historyResponse] = await Promise.all([
-        apiFetch(`/api/v1/rankings/${params.stock_code}`),
-        apiFetch(`/api/v1/rankings/${params.stock_code}/history`),
-      ]);
-
+      const rankingResponse = await apiFetch(`/api/v1/rankings/${params.stock_code}`);
+      if (!rankingResponse.ok) {
+        throw new Error(await getApiError(rankingResponse));
+      }
       const rankingData = await rankingResponse.json();
-      const historyData = await historyResponse.json();
-
+      if (!rankingData.company) {
+        setRanking(null);
+        return;
+      }
       setRanking(rankingData);
-      setHistory(historyData.history ?? []);
+
+      try {
+        const historyResponse = await apiFetch(
+          `/api/v1/rankings/${params.stock_code}/history`,
+        );
+        if (!historyResponse.ok) {
+          throw new Error(await getApiError(historyResponse));
+        }
+        const historyData = await historyResponse.json();
+        setHistory(historyData.history ?? []);
+      } catch (error) {
+        setDetailError(
+          error instanceof Error ? error.message : "랭킹 이력을 불러오지 못했습니다.",
+        );
+      }
+    } catch (error) {
+      setDetailError(
+        error instanceof Error ? error.message : "종목 상세를 불러오지 못했습니다.",
+      );
     } finally {
       setIsLoading(false);
     }
-  }
+  }, [params.stock_code]);
 
-  loadRanking();
-}, [params.stock_code]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadRanking();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadRanking]);
 
   useEffect(() => {
     async function loadSession() {
@@ -223,7 +389,7 @@ export default function StockDetailPage() {
     }
   }
 
-  if (isLoading) {
+  if (isLoading && !ranking) {
     return (
       <main className="min-h-screen bg-slate-950 p-10 text-slate-100">
         데이터를 불러오는 중...
@@ -234,10 +400,20 @@ export default function StockDetailPage() {
   if (!ranking || !ranking.company) {
     return (
       <main className="min-h-screen bg-slate-950 p-10 text-slate-100">
-        <p>종목 데이터를 찾지 못했습니다.</p>
+        <p>{detailError || "종목 데이터를 찾지 못했습니다."}</p>
+        {detailError && (
+          <button
+            type="button"
+            onClick={() => void loadRanking()}
+            disabled={isLoading}
+            className="mt-4 rounded-lg bg-cyan-400 px-4 py-2 font-bold text-slate-950 disabled:opacity-50"
+          >
+            {isLoading ? "다시 연결 중..." : "다시 시도"}
+          </button>
+        )}
         <Link
           href="/"
-          className="mt-4 inline-block text-cyan-400"
+          className="mt-4 ml-4 inline-block text-cyan-400"
         >
           대시보드로 돌아가기
         </Link>
@@ -245,8 +421,9 @@ export default function StockDetailPage() {
     );
   }
   const { strengths, cautions } = getScoreSummary(ranking);
-const latestHistory = history[history.length - 1];
-const previousHistory = history[history.length - 2];
+const chartHistory = history.slice(-30);
+const latestHistory = chartHistory[chartHistory.length - 1];
+const previousHistory = chartHistory[chartHistory.length - 2];
 
 const rankChange =
   latestHistory && previousHistory
@@ -329,6 +506,21 @@ const rankChange =
 </p>
         </header>
 
+        {detailError && (
+          <div className="mt-6 rounded-lg border border-rose-400/30 bg-rose-400/10 p-4 text-sm text-rose-100">
+            <p>일부 종목 데이터를 새로 불러오지 못했습니다. {detailError}</p>
+            <p className="mt-1 text-rose-200">마지막으로 불러온 데이터를 계속 표시합니다.</p>
+            <button
+              type="button"
+              onClick={() => void loadRanking()}
+              disabled={isLoading}
+              className="mt-3 rounded-lg border border-rose-300/60 px-3 py-2 font-bold disabled:opacity-50"
+            >
+              {isLoading ? "다시 연결 중..." : "다시 시도"}
+            </button>
+          </div>
+        )}
+
         <section className="mt-10 grid gap-4 md:grid-cols-3">
           <ScoreCard
             title="품질 점수"
@@ -361,6 +553,31 @@ const rankChange =
             <div className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-amber-100">
               <p className="font-bold">해석 시 주의</p>
               <p className="mt-1">{ranking.risk_warnings.join(" · ")}</p>
+            </div>
+          )}
+        </section>
+
+        <section className="mt-10 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-2xl font-bold">랭킹 변화 추이</h2>
+          <p className="mt-2 text-slate-400">
+            최근 최대 30개 이력의 순위와 총점 변화입니다. 순위는 숫자가 작을수록 그래프 상단에 표시됩니다.
+          </p>
+          {chartHistory.length <= 1 ? (
+            <p className="mt-5 rounded-lg border border-slate-700 bg-slate-950/40 p-4 text-slate-400">
+              랭킹 변화 데이터가 쌓이면 추이가 표시됩니다.
+            </p>
+          ) : (
+            <div className="mt-6 grid gap-4 lg:grid-cols-2">
+              <RankingTrendChart
+                title="순위 변화"
+                history={chartHistory}
+                valueKey="rank"
+              />
+              <RankingTrendChart
+                title="총점 변화"
+                history={chartHistory}
+                valueKey="total_score"
+              />
             </div>
           )}
         </section>

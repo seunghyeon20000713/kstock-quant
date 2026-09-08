@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { type AuthUser } from "@/components/auth-panel";
 import { apiFetch, getApiError } from "@/lib/api";
@@ -39,14 +39,18 @@ export default function FavoritesPage() {
   const [favorites, setFavorites] = useState<Favorite[]>([]);
   const [rankings, setRankings] = useState<Ranking[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [isAnonymous, setIsAnonymous] = useState(false);
   const [message, setMessage] = useState("");
   const [deletingCode, setDeletingCode] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function loadFavorites() {
+  const loadFavorites = useCallback(async () => {
+      setIsLoading(true);
+      setLoadError("");
       try {
         const meResponse = await apiFetch("/api/v1/auth/me");
         if (meResponse.status === 401) {
+          setIsAnonymous(true);
           return;
         }
         if (!meResponse.ok) {
@@ -70,7 +74,7 @@ export default function FavoritesPage() {
         setFavorites(favoriteData.favorites ?? []);
         setRankings(rankingData.rankings ?? []);
       } catch (error) {
-        setMessage(
+        setLoadError(
           error instanceof Error
             ? error.message
             : "관심 종목을 불러오지 못했습니다.",
@@ -78,10 +82,14 @@ export default function FavoritesPage() {
       } finally {
         setIsLoading(false);
       }
-    }
+    }, []);
 
-    void loadFavorites();
-  }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadFavorites();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadFavorites]);
 
   const rankingByCode = useMemo(
     () => new Map(rankings.map((ranking) => [ranking.stock_code, ranking])),
@@ -121,7 +129,7 @@ export default function FavoritesPage() {
     }
   }
 
-  if (isLoading) {
+  if (isLoading && favorites.length === 0) {
     return (
       <main className="min-h-screen bg-slate-950 p-10 text-slate-100">
         관심 종목을 불러오는 중...
@@ -129,7 +137,25 @@ export default function FavoritesPage() {
     );
   }
 
-  if (!user) {
+  if (!user && loadError) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-slate-100">
+        <div className="mx-auto max-w-xl rounded-2xl border border-rose-400/30 bg-slate-900 p-8">
+          <h1 className="text-2xl font-bold">관심 종목을 불러오지 못했습니다.</h1>
+          <p className="mt-3 text-slate-300">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => void loadFavorites()}
+            className="mt-6 rounded-lg bg-cyan-400 px-4 py-2 font-bold text-slate-950"
+          >
+            다시 시도
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (isAnonymous) {
     return (
       <main className="min-h-screen bg-slate-950 p-10 text-slate-100">
         <div className="mx-auto max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-8">
@@ -171,7 +197,28 @@ export default function FavoritesPage() {
           </p>
         )}
 
-        {favorites.length === 0 ? (
+        {loadError && (
+          <div className="mt-6 rounded-lg border border-rose-400/30 bg-rose-400/10 p-4 text-sm text-rose-100">
+            <p>관심 종목 데이터를 불러오지 못했습니다. {loadError}</p>
+            {favorites.length > 0 && (
+              <p className="mt-1 text-rose-200">마지막으로 불러온 목록을 계속 표시합니다.</p>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadFavorites()}
+              disabled={isLoading}
+              className="mt-3 rounded-lg border border-rose-300/60 px-3 py-2 font-bold disabled:opacity-50"
+            >
+              {isLoading ? "다시 연결 중..." : "다시 시도"}
+            </button>
+          </div>
+        )}
+
+        {loadError && favorites.length === 0 ? (
+          <section className="mt-10 rounded-2xl border border-slate-800 bg-slate-900 p-8 text-slate-400">
+            연결이 복구되면 관심 종목을 표시합니다.
+          </section>
+        ) : favorites.length === 0 ? (
           <section className="mt-10 rounded-2xl border border-slate-800 bg-slate-900 p-8">
             <h2 className="text-xl font-bold">저장된 관심 종목이 없습니다.</h2>
             <p className="mt-3 text-slate-400">

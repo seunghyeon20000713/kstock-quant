@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
 import { AuthPanel, type AuthUser } from "@/components/auth-panel";
+import {
+  StrategySettingsModal,
+  type RankingStrategy,
+} from "@/components/strategy-settings-modal";
 import { apiFetch, getApiError } from "@/lib/api";
 
 type Disclosure = {
@@ -16,6 +20,7 @@ type Disclosure = {
 type Ranking = {
   company: string;
   stock_code: string;
+  rank: number;
   roe: number | null;
   per: number | null;
   pbr: number | null;
@@ -63,12 +68,39 @@ function gradeClassName(grade: Ranking["score_grade"]) {
   }[grade];
 }
 
+const DEFAULT_STRATEGY: RankingStrategy = {
+  quality_weight: 1 / 3,
+  value_weight: 1 / 3,
+  momentum_weight: 1 / 3,
+};
+
+function getPersonalizedScore(ranking: Ranking, strategy: RankingStrategy) {
+  const weightedScores: Array<[number | null, number]> = [
+    [ranking.quality_score, strategy.quality_weight],
+    [ranking.value_score, strategy.value_weight],
+    [ranking.momentum_component, strategy.momentum_weight],
+  ];
+  const availableScores = weightedScores.filter(
+    (item): item is [number, number] => item[0] !== null,
+  );
+  const totalWeight = availableScores.reduce((sum, [, weight]) => sum + weight, 0);
+
+  if (totalWeight === 0) {
+    return 0;
+  }
+  return availableScores.reduce(
+    (sum, [score, weight]) => sum + score * weight,
+    0,
+  ) / totalWeight;
+}
+
 export default function Home() {
   const [rankings, setRankings] = useState<Ranking[]>([]);
   const [disclosures, setDisclosures] = useState<Disclosure[]>([]);
   const [dataStatus, setDataStatus] = useState<DataStatus | null>(null);
   const [dataStatusError, setDataStatusError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState("");
   const [showAllRankings, setShowAllRankings] = useState(false);
   const [sortMode, setSortMode] = useState<
   "total" | "quality" | "value" | "momentum"
@@ -76,43 +108,80 @@ export default function Home() {
   const [favoriteCodes, setFavoriteCodes] = useState<string[]>([]);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [strategy, setStrategy] = useState<RankingStrategy>(DEFAULT_STRATEGY);
+  const [strategyError, setStrategyError] = useState("");
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [favoriteError, setFavoriteError] = useState("");
   const [favoriteLoadingCode, setFavoriteLoadingCode] = useState<string | null>(null);
 
 
 
-  useEffect(() => {
-    async function loadDashboard() {
+  const loadDashboard = useCallback(async () => {
+    setIsLoading(true);
+    setDashboardError("");
+    try {
+      const [rankingResponse, disclosureResponse] = await Promise.all([
+        apiFetch("/api/v1/rankings"),
+        apiFetch("/api/v1/disclosures/stored"),
+      ]);
+      if (!rankingResponse.ok || !disclosureResponse.ok) {
+        const failedResponse = !rankingResponse.ok
+          ? rankingResponse
+          : disclosureResponse;
+        throw new Error(await getApiError(failedResponse));
+      }
+      const rankingData = await rankingResponse.json();
+      const disclosureData = await disclosureResponse.json();
+      setRankings(rankingData.rankings ?? []);
+      setDisclosures(disclosureData.disclosures ?? []);
+
       try {
-        const [rankingResponse, disclosureResponse, dataStatusResponse] = await Promise.all([
-          apiFetch("/api/v1/rankings"),
-          apiFetch("/api/v1/disclosures/stored"),
-          apiFetch("/api/v1/system/data-status"),
-        ]);
-
-        if (!rankingResponse.ok || !disclosureResponse.ok) {
-          throw new Error("대시보드 데이터를 불러오지 못했습니다.");
+        const dataStatusResponse = await apiFetch("/api/v1/system/data-status");
+        if (!dataStatusResponse.ok) {
+          throw new Error(await getApiError(dataStatusResponse));
         }
+        setDataStatus(await dataStatusResponse.json());
+        setDataStatusError("");
+      } catch {
+        setDataStatusError("수집 최신 상태를 불러오지 못했습니다.");
+      }
+    } catch (error) {
+      setDashboardError(
+        error instanceof Error ? error.message : "대시보드 데이터를 불러오지 못했습니다.",
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
-        const rankingData = await rankingResponse.json();
-        const disclosureData = await disclosureResponse.json();
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadDashboard();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadDashboard]);
 
-        setRankings(rankingData.rankings ?? []);
-        setDisclosures(disclosureData.disclosures ?? []);
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
 
-        if (dataStatusResponse.ok) {
-          setDataStatus(await dataStatusResponse.json());
-        } else {
-          setDataStatusError("수집 최신 상태를 불러오지 못했습니다.");
+    async function loadStrategy() {
+      try {
+        const response = await apiFetch("/api/v1/users/me/strategy/");
+        if (!response.ok) {
+          throw new Error(await getApiError(response));
         }
-      } finally {
-        setIsLoading(false);
+        setStrategy(await response.json());
+      } catch (error) {
+        setStrategyError(
+          error instanceof Error ? error.message : "전략 설정을 불러오지 못했습니다.",
+        );
       }
     }
 
-    loadDashboard();
-  }, []);
+    void loadStrategy();
+  }, [user]);
 
   useEffect(() => {
     async function loadSession() {
@@ -207,6 +276,10 @@ export default function Home() {
     ? rankings.filter((ranking) => favoriteCodes.includes(ranking.stock_code))
     : rankings;
   const sortedRankings = [...rankingCandidates].sort((first, second) => {
+  if (sortMode === "total") {
+    return getPersonalizedScore(second, strategy) - getPersonalizedScore(first, strategy);
+  }
+
   const scoreByMode = {
     total: "total_score",
     quality: "quality_score",
@@ -251,11 +324,13 @@ export default function Home() {
               onAuthenticated={(authenticatedUser) => {
                 setUser(authenticatedUser);
                 setFavoriteError("");
+                setStrategyError("");
               }}
               onLoggedOut={() => {
                 setUser(null);
                 setFavoriteCodes([]);
                 setShowFavoritesOnly(false);
+                setStrategy(DEFAULT_STRATEGY);
               }}
             />
           </div>
@@ -267,9 +342,32 @@ export default function Home() {
           </p>
         )}
 
+        {dashboardError && (
+          <div className="mb-6 rounded-lg border border-rose-400/30 bg-rose-400/10 p-4 text-sm text-rose-100">
+            <p>대시보드 데이터를 불러오지 못했습니다. {dashboardError}</p>
+            {rankings.length > 0 && (
+              <p className="mt-1 text-rose-200">마지막으로 불러온 랭킹을 계속 표시합니다.</p>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadDashboard()}
+              disabled={isLoading}
+              className="mt-3 rounded-lg border border-rose-300/60 px-3 py-2 font-bold disabled:opacity-50"
+            >
+              {isLoading ? "다시 연결 중..." : "다시 시도"}
+            </button>
+          </div>
+        )}
+
         {dataStatusError && (
           <p className="mb-6 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">
             {dataStatusError}
+          </p>
+        )}
+
+        {strategyError && (
+          <p className="mb-6 rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-200">
+            {strategyError}
           </p>
         )}
 
@@ -341,6 +439,15 @@ export default function Home() {
             <div className="flex flex-wrap items-center justify-between gap-3">
   <h2 className="text-2xl font-bold">오늘의 퀀트 랭킹</h2>
 
+  <StrategySettingsModal
+    user={user}
+    strategy={strategy}
+    onSaved={(savedStrategy) => {
+      setStrategy(savedStrategy);
+      setStrategyError("");
+    }}
+  />
+
   <button
     type="button"
     onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
@@ -358,6 +465,14 @@ export default function Home() {
             </p>
             <p className="mt-1 text-xs text-slate-500">
               아래 점수와 주의 문구는 데이터 해석 보조 정보이며, 투자 추천 또는 매수·매도 지시가 아닙니다.
+            </p>
+            <p className="mt-2 text-sm text-violet-200">
+              {user
+                ? "개인 설정이 총점 정렬과 개인화 순위에 적용되고 있습니다."
+                : "기본 전략(품질·가치·모멘텀 각 1/3)으로 표시됩니다. 로그인 후 전략을 저장할 수 있습니다."}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              개인 설정은 현재 20개 분석 유니버스 내 화면 정렬에만 적용되며 투자 추천이 아닙니다.
             </p>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-400">
               <p>
@@ -429,21 +544,26 @@ export default function Home() {
 </div>
           </div>
 
-          {isLoading ? (
+          {isLoading && rankings.length === 0 ? (
             <p className="p-6 text-slate-400">랭킹 데이터를 불러오는 중...</p>
+          ) : dashboardError && rankings.length === 0 ? (
+            <p className="p-6 text-slate-400">연결이 복구되면 랭킹을 표시합니다.</p>
           ) : rankings.length === 0 ? (
             <p className="p-6 text-slate-400">
               아직 랭킹을 계산할 재무지표가 없습니다.
             </p>
           ) : (
-            visibleRankings.map((ranking, index) => (
+            visibleRankings.map((ranking, index) => {
+              const personalizedScore = getPersonalizedScore(ranking, strategy);
+
+              return (
               <div
                 key={ranking.company}
                 className="flex items-center justify-between border-b border-slate-800 p-6 last:border-b-0"
               >
                 <div className="flex items-center gap-6">
                   <span className="text-2xl font-bold text-cyan-400">
-                    {index + 1}
+                    {sortMode === "total" ? index + 1 : ranking.rank ?? index + 1}
                   </span>
                   <div>
                     <div className="flex items-center gap-2">
@@ -535,10 +655,13 @@ export default function Home() {
                   </div>
                 </div>
                 <p className="text-xl font-bold text-cyan-300">
-                  {ranking.total_score.toFixed(1)}점
+                  {sortMode === "total"
+                    ? `${personalizedScore.toFixed(1)}점`
+                    : `${ranking.total_score.toFixed(1)}점`}
                 </p>
               </div>
-            ))
+              );
+            })
           )}
 
           {rankings.length > 10 && (

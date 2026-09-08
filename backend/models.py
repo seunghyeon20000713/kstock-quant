@@ -220,3 +220,27 @@ class UserFavorite(Base):
         default=datetime.now,
         nullable=False,
     )
+
+
+class UserRankingStrategy(Base):
+    __tablename__ = "user_ranking_strategies"
+
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_user_ranking_strategy_user"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    quality_weight: Mapped[float] = mapped_column(Float, nullable=False)
+    value_weight: Mapped[float] = mapped_column(Float, nullable=False)
+    momentum_weight: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.now,
+        onupdate=datetime.now,
+        nullable=False,
+    )
