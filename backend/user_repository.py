@@ -45,3 +45,36 @@ def create_user(
 
     finally:
         db.close()
+
+
+def update_password_and_rotate_session(
+    user_id: int,
+    password_hash: str,
+) -> User | None:
+    db = SessionLocal()
+
+    try:
+        with db.begin():
+            user = db.get(User, user_id)
+            if user is None:
+                return None
+            user.password_hash = password_hash
+            user.session_version += 1
+        db.refresh(user)
+        return user
+    finally:
+        db.close()
+
+
+def rotate_session_version(user_id: int) -> bool:
+    db = SessionLocal()
+
+    try:
+        with db.begin():
+            user = db.get(User, user_id)
+            if user is None:
+                return False
+            user.session_version += 1
+        return True
+    finally:
+        db.close()

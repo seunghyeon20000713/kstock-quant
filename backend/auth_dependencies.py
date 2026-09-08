@@ -28,6 +28,7 @@ def get_current_user(
             token,
         )
         user_id = int(payload["sub"])
+        session_version = int(payload["sv"])
     except (
         jwt.InvalidTokenError,
         KeyError,
@@ -41,7 +42,11 @@ def get_current_user(
 
     user = get_user_by_id(user_id)
 
-    if user is None or not user.is_active:
+    if (
+        user is None
+        or not user.is_active
+        or session_version != user.session_version
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="사용자 계정을 찾을 수 없습니다.",

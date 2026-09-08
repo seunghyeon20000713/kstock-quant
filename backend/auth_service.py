@@ -52,6 +52,7 @@ def verify_password(
 def create_access_token(
     user_id: int,
     email: str,
+    session_version: int = 1,
 ) -> str:
     expires_at = datetime.now(timezone.utc) + timedelta(
         minutes=ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -60,6 +61,7 @@ def create_access_token(
     payload = {
         "sub": str(user_id),
         "email": email,
+        "sv": session_version,
         "exp": expires_at,
     }
 

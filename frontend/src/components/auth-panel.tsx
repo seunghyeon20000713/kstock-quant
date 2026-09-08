@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { apiFetch, getApiError } from "@/lib/api";
+import { AccountSecurityModal } from "@/components/account-security-modal";
 
 export type AuthUser = {
   id: number;
@@ -186,6 +187,7 @@ export function AuthPanel({
     return (
       <div className="flex items-center gap-3 text-right">
         <p className="text-sm text-slate-300">{user.email}</p>
+        <AccountSecurityModal onLoggedOut={onLoggedOut} />
         <button
           type="button"
           onClick={logout}

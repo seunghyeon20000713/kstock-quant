@@ -22,7 +22,12 @@ from login_failure_repository import (
     is_login_locked,
     record_failed_login,
 )
-from user_repository import create_user, get_user_by_email
+from user_repository import (
+    create_user,
+    get_user_by_email,
+    rotate_session_version,
+    update_password_and_rotate_session,
+)
 from favorite_router import router as favorite_router
 from models import User
 
@@ -44,6 +49,11 @@ app.include_router(favorite_router)
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
 
 @app.get("/")
 def health_check():
@@ -87,6 +97,23 @@ def get_client_ip(request: Request) -> str:
     return request.client.host if request.client is not None else "unknown"
 
 
+def set_auth_cookie(response: Response, user: User) -> None:
+    access_token = create_access_token(
+        user_id=user.id,
+        email=user.email,
+        session_version=user.session_version,
+    )
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value=access_token,
+        httponly=True,
+        secure=is_auth_cookie_secure(),
+        samesite="lax",
+        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
+
+
 @app.post("/api/v1/auth/login")
 def login_user(request: LoginRequest, response: Response, client_request: Request):
     email = str(request.email).lower()
@@ -116,20 +143,7 @@ def login_user(request: LoginRequest, response: Response, client_request: Reques
 
     clear_login_failures(email, client_ip)
 
-    access_token = create_access_token(
-        user_id=user.id,
-        email=user.email,
-    )
-
-    response.set_cookie(
-        key=AUTH_COOKIE_NAME,
-        value=access_token,
-        httponly=True,
-        secure=is_auth_cookie_secure(),
-        samesite="lax",
-        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        path="/",
-    )
+    set_auth_cookie(response, user)
 
     return {
         "user": {
@@ -147,8 +161,49 @@ def get_me(current_user: User = Depends(get_current_user)):
     }
 
 
+@app.post("/api/v1/auth/change-password")
+def change_password(
+    request: ChangePasswordRequest,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+):
+    if not verify_password(request.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="현재 비밀번호가 올바르지 않습니다.",
+        )
+
+    updated_user = update_password_and_rotate_session(
+        current_user.id,
+        hash_password(request.new_password),
+    )
+    if updated_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="사용자 계정을 찾을 수 없습니다.",
+        )
+
+    set_auth_cookie(response, updated_user)
+    return {"message": "비밀번호가 변경되었습니다."}
+
+
 @app.post("/api/v1/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout_user(response: Response):
+    response.delete_cookie(
+        key=AUTH_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=is_auth_cookie_secure(),
+        samesite="lax",
+    )
+
+
+@app.post("/api/v1/auth/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+def logout_all_devices(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+):
+    rotate_session_version(current_user.id)
     response.delete_cookie(
         key=AUTH_COOKIE_NAME,
         path="/",

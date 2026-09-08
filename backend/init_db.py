@@ -10,6 +10,12 @@ Base.metadata.create_all(bind=engine)
 with engine.begin() as connection:
     connection.execute(
         text(
+            "ALTER TABLE users "
+            "ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 1"
+        )
+    )
+    connection.execute(
+        text(
             "ALTER TABLE disclosures "
             "ADD COLUMN IF NOT EXISTS receipt_no VARCHAR(20)"
         )
