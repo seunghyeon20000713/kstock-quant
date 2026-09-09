@@ -21,19 +21,19 @@
 
 ### 대시보드
 
-![검색·등급·위험 신호·랭킹 변동 필터와 저장 조건, CSV 다운로드가 있는 K-Stock Quant 대시보드](./docs/screenshots/dashboard.png)
+![검색·등급·위험 신호·랭킹 변동 필터와 저장 조건, CSV 다운로드가 있는 K-Stock Quant 대시보드](https://github.com/seunghyeon20000713/kstock-quant/raw/refs/heads/main/docs/screenshots/dashboard.png)
 
 검색·등급·위험 신호·랭킹 변동 필터를 조합해 스크리너 결과를 탐색하고, 로그인 사용자는 현재 조건을 저장해 다시 적용할 수 있습니다. 조건에 맞는 전체 결과는 CSV로 다운로드할 수 있습니다.
 
 ### 2종목 비교
 
-![SK하이닉스와 SK스퀘어의 순위, 점수, 팩터 점수와 재무 지표를 나란히 비교하는 화면](./docs/screenshots/compare.png)
+![SK하이닉스와 SK스퀘어의 순위, 점수, 팩터 점수와 재무 지표를 나란히 비교하는 화면](https://github.com/seunghyeon20000713/kstock-quant/raw/refs/heads/main/docs/screenshots/compare.png)
 
 현재 분석 유니버스 안에서 두 종목의 핵심 팩터 점수와 재무 지표를 나란히 비교하는 상대 분석 화면입니다.
 
 ### 종목 상세
 
-![SK하이닉스의 점수 해석, 랭킹 변화 추이, 최근 공시와 실제 재무 지표를 보여 주는 종목 상세 화면](./docs/screenshots/stock-detail.png)
+![SK하이닉스의 점수 해석, 랭킹 변화 추이, 최근 공시와 실제 재무 지표를 보여 주는 종목 상세 화면](https://github.com/seunghyeon20000713/kstock-quant/raw/refs/heads/main/docs/screenshots/stock-detail.png)
 
 종목별 점수 해석, 랭킹 변화 추이, 저장된 최근 공시, ROE·PER·PBR·6개월 모멘텀 등 실제 지표를 함께 확인할 수 있습니다.
 
