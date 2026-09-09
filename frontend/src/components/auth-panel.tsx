@@ -37,6 +37,7 @@ export function AuthPanel({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [registerEmail, setRegisterEmail] = useState("");
   const [registerPassword, setRegisterPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
@@ -216,10 +217,19 @@ export function AuthPanel({
 
   return (
     <>
-      <form
-        onSubmit={submitLogin}
-        className="flex flex-wrap items-center justify-end gap-2"
-      >
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button type="button" onClick={() => setIsLoginOpen(true)} className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-bold text-slate-950">로그인</button>
+        <button
+          ref={registerButtonRef}
+          type="button"
+          onClick={openRegisterModal}
+          className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-bold"
+        >회원가입</button>
+        <Link href="/forgot-password" className="text-sm text-slate-400 underline">비밀번호 찾기</Link>
+        {message && <p className="basis-full text-right text-sm text-rose-300">{message}</p>}
+      </div>
+
+      {isLoginOpen && <div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setIsLoginOpen(false); }} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"><section role="dialog" aria-modal="true" aria-labelledby="login-title" className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 id="login-title" className="text-xl font-bold">로그인</h2><button type="button" onClick={() => setIsLoginOpen(false)} aria-label="로그인 모달 닫기">×</button></div><form onSubmit={async (event) => { await submitLogin(event); setIsLoginOpen(false); }} className="mt-5 space-y-3">
         <input
           type="email"
           value={email}
@@ -227,7 +237,7 @@ export function AuthPanel({
           placeholder="이메일"
           autoComplete="email"
           required
-          className="w-36 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
         />
         <input
           type="password"
@@ -238,28 +248,17 @@ export function AuthPanel({
           minLength={8}
           maxLength={128}
           required
-          className="w-32 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+          className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
         />
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-50"
+          className="w-full rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-50"
         >
           {isSubmitting ? "처리 중" : "로그인"}
         </button>
-        <button
-          ref={registerButtonRef}
-          type="button"
-          onClick={openRegisterModal}
-          className="text-sm text-cyan-300 hover:text-cyan-200"
-        >
-          회원가입
-        </button>
-        <Link href="/forgot-password" className="text-sm text-slate-400 underline">비밀번호를 잊으셨나요?</Link>
-        {message && (
-          <p className="basis-full text-right text-sm text-rose-300">{message}</p>
-        )}
-      </form>
+        {message && <p className="text-sm text-rose-300">{message}</p>}
+      </form></section></div>}
 
       {isRegisterOpen && (
         <div

@@ -434,17 +434,62 @@ export default function Home() {
     setShowAllRankings(false);
   }
 
+  function scrollToDashboardSection(id: string, focusSelector?: string) {
+    const section = document.getElementById(id);
+    section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (focusSelector) {
+      window.setTimeout(() => document.querySelector<HTMLElement>(focusSelector)?.focus(), 350);
+    }
+  }
+
+  function openStrategySettings() {
+    const button = Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
+      .find((candidate) => candidate.textContent?.trim() === "전략 설정");
+    button?.click();
+  }
+
+  function downloadRankingsCsv() {
+    if (sortedRankings.length === 0) return;
+    const safeCell = (value: string | number | null | undefined) => {
+      const text = value === null || value === undefined ? "" : String(value);
+      const protectedText = /^[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${protectedText.replace(/"/g, '""')}"`;
+    };
+    const header = ["순위", "회사명", "종목코드", "총점", "등급", "품질 점수", "가치 점수", "모멘텀 점수", "ROE", "PER", "PBR", "6개월 모멘텀", "상대 강점", "상대 약점", "주의 문구"];
+    const rows = sortedRankings.map((ranking, index) => [
+      sortMode === "total" ? index + 1 : ranking.rank ?? index + 1,
+      ranking.company, ranking.stock_code,
+      getPersonalizedScore(ranking, strategy).toFixed(1), ranking.score_grade,
+      ranking.quality_score, ranking.value_score, ranking.momentum_component,
+      ranking.roe, ranking.per, ranking.pbr, ranking.momentum_score,
+      ranking.strongest_factor, ranking.weakest_factor, ranking.risk_warnings.join(" · "),
+    ].map(safeCell).join(","));
+    const kstDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+    const blob = new Blob(["\uFEFF", [header, ...rows].map((row) => Array.isArray(row) ? row.map(safeCell).join(",") : row).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = `kstock-quant-rankings-${kstDate}.csv`; link.click(); URL.revokeObjectURL(url);
+  }
+
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-12 text-slate-100">
-      <div className="mx-auto max-w-6xl">
-        <header className="mb-10 flex items-start justify-between">
+      <div className="dashboard-shell mx-auto max-w-[1600px]">
+        <header className="dashboard-header mb-6 flex items-start justify-between">
           <div>
             <p className="mb-2 text-sm font-bold tracking-[0.2em] text-cyan-400">
               K-STOCK QUANT
             </p>
-            <h1 className="text-4xl font-bold">국내주식 퀀트 대시보드</h1>
+            <h1 className="text-4xl font-bold">K-Stock Quant</h1>
+            <p className="mt-2 text-base text-slate-400">국내주식 팩터 스크리너</p>
+            <nav aria-label="퀀트 전략 빠른 탐색" className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={openStrategySettings} className="rounded-full border border-cyan-400/40 px-3 py-2 text-sm font-bold text-cyan-300">가치 + 수익성 + 모멘텀</button>
+              <button type="button" onClick={() => scrollToDashboardSection("screener-filters", "#screener-search")} className="rounded-full border border-slate-700 px-3 py-2 text-sm font-bold">KOSPI 100 종목</button>
+              <button type="button" onClick={() => scrollToDashboardSection("data-status")} className="rounded-full border border-slate-700 px-3 py-2 text-sm font-bold">{dataStatus?.worker.is_healthy ? "데이터 수집 정상" : "Worker 상태 확인"}</button>
+            </nav>
           </div>
           <div className="flex flex-col items-end gap-3">
+            <nav aria-label="주요 메뉴" className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => scrollToDashboardSection("ranking-results")} className="rounded-lg border border-slate-700 px-3 py-2 text-sm font-bold">랭킹</button>
             <span className="rounded-full border border-cyan-400/40 px-4 py-2 text-sm text-cyan-300">
               OpenDART 자동 수집 중
             </span>
@@ -460,6 +505,7 @@ export default function Home() {
             >
               알림{user ? ` ${unreadNotificationCount}건` : ""}
             </Link>
+            </nav>
             <NotificationSettingsModal user={user} />
             <AuthPanel
               user={user}
@@ -524,7 +570,7 @@ export default function Home() {
           </p>
         )}
 
-        <section className="mb-10 grid gap-4 md:grid-cols-3">
+        <section className="dashboard-summary mb-6 grid gap-4 md:grid-cols-3">
           <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <p className="text-slate-400">랭킹 산출 종목</p>
             <p className="mt-2 text-4xl font-bold">{rankings.length}</p>
@@ -547,8 +593,9 @@ export default function Home() {
           </article>
         </section>
 {favoriteRankings.length > 0 && (
-  <section className="mb-10 overflow-hidden rounded-2xl border border-amber-400/30 bg-slate-900">
+  <section id="strategy-tools" className="dashboard-favorites mb-6 overflow-hidden rounded-2xl border border-amber-400/30 bg-slate-900">
     <div className="border-b border-amber-400/20 p-6">
+      <p className="text-xs font-bold tracking-widest text-slate-400">나의 도구</p>
       <h2 className="text-2xl font-bold text-amber-300">
         ★ 내 관심 종목
       </h2>
@@ -580,10 +627,10 @@ export default function Home() {
     </div>
   </section>
 )}
-        <section className="mb-10 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+        <section id="ranking-results" className="dashboard-ranking mb-6 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
           <div className="border-b border-slate-800 p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-  <h2 className="text-2xl font-bold">오늘의 퀀트 랭킹</h2>
+  <div><p className="text-xs font-bold tracking-widest text-slate-400">스크리너 결과</p><h2 className="mt-1 text-2xl font-bold">오늘의 퀀트 랭킹</h2></div>
 
   <StrategySettingsModal
     user={user}
@@ -645,11 +692,12 @@ export default function Home() {
                 Worker 상태: {dataStatus?.worker.is_healthy ? "정상" : "확인 필요"} · 마지막 확인 {formatKstDateTime(dataStatus?.worker.last_heartbeat_at)}
               </p>
             </div>
-            <div className="mt-5 grid gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-4 md:grid-cols-2 xl:grid-cols-4">
+            <div id="screener-filters" className="dashboard-filter-grid mt-5 grid gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-4 md:grid-cols-2 xl:grid-cols-4">
               <label className="min-w-0 text-sm font-bold text-slate-300">
                 회사명·종목코드 검색
                 <input
                   type="search"
+                  id="screener-search"
                   value={searchTerm}
                   onChange={(event) => {
                     setSearchTerm(event.target.value);
@@ -707,8 +755,10 @@ export default function Home() {
                 />
               </label>
             </div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div id="data-status" tabIndex={-1} className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
               <p className="font-bold text-cyan-300">조건에 맞는 종목 {sortedRankings.length}개</p>
+              <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={downloadRankingsCsv} disabled={sortedRankings.length === 0} title={sortedRankings.length === 0 ? "조건에 맞는 종목이 없어 다운로드할 수 없습니다." : "현재 스크리너 전체 결과 다운로드"} className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">CSV 다운로드</button>
               <button
                 type="button"
                 onClick={resetFilters}
@@ -716,6 +766,7 @@ export default function Home() {
               >
                 필터 초기화
               </button>
+              </div>
             </div>
             <div className="mt-5 flex flex-wrap gap-2">
   <button
@@ -915,7 +966,7 @@ export default function Home() {
 
         </section>
 
-        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+        <section className="dashboard-disclosures overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
           <div className="border-b border-slate-800 p-6">
             <h2 className="text-2xl font-bold">최근 공시</h2>
             <p className="mt-2 text-slate-400">

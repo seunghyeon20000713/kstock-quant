@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { E2E_BACKEND_URL } from "./constants";
 
-const TEST_EMAIL = "e2e-user@example.com";
 const TEST_PASSWORD = "e2e-test-password";
 
-async function readOutboxToken(page: import("@playwright/test").Page, email: string) {
+async function readOutboxToken(page: import("@playwright/test").Page, email: string, expectedSubject: string) {
   const response = await page.request.get(`${E2E_BACKEND_URL}/api/v1/test/outbox/latest?email=${encodeURIComponent(email)}`);
   if (!response.ok()) {
     let detail = "응답 본문을 읽을 수 없습니다.";
@@ -17,19 +16,33 @@ async function readOutboxToken(page: import("@playwright/test").Page, email: str
     throw new Error(`E2E outbox helper failed: HTTP ${response.status()} (${detail})`);
   }
   const payload = await response.json();
-  return new URL(`http://localhost${payload.body}`).searchParams.get("token");
+  if (payload.subject !== expectedSubject) throw new Error("E2E outbox helper returned an unexpected message type.");
+  const parsed = new URL(`http://localhost${payload.body}`);
+  const tokens = parsed.searchParams.getAll("token");
+  if (tokens.length !== 1 || !tokens[0] || tokens[0].length < 32) throw new Error("E2E outbox token format is invalid.");
+  return tokens[0];
 }
 
-test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심 흐름", async ({ page, context }) => {
+async function expectSafeApiSuccess(response: import("@playwright/test").Response) {
+  if (response.ok()) return;
+  let detail = "안전한 오류 detail이 없습니다.";
+  try { const payload = await response.json(); if (typeof payload.detail === "string") detail = payload.detail.slice(0, 200); } catch {}
+  throw new Error(`Password reset API failed: HTTP ${response.status()} (${detail})`);
+}
+
+test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심 흐름", async ({ page, context }, testInfo) => {
+  const testEmail = `e2e-${testInfo.workerIndex}-${Date.now()}@example.com`;
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "국내주식 퀀트 대시보드" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "K-Stock Quant" })).toBeVisible();
+  await page.getByRole("button", { name: "랭킹" }).click();
+  await expect(page.locator("#ranking-results")).toBeInViewport();
   await expect(page.getByRole("link", { name: "테스트전자" })).toBeVisible();
   await expect(page.getByText("재무지표 기준일: 2026-01-05")).toBeVisible();
   await expect(page.getByText("완료 시각: 2026-01-06 03:01 KST")).toBeVisible();
 
   await page.getByRole("button", { name: "회원가입" }).click();
   const registerDialog = page.getByRole("dialog", { name: "회원가입" });
-  await registerDialog.getByPlaceholder("이메일").fill(TEST_EMAIL);
+  await registerDialog.getByPlaceholder("이메일").fill(testEmail);
   await registerDialog.getByPlaceholder("비밀번호 (8자 이상)").fill("short");
   await registerDialog.getByPlaceholder("비밀번호 확인").fill("different");
   await registerDialog.getByRole("button", { name: "가입하기" }).click();
@@ -37,29 +50,44 @@ test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심
 
   await registerDialog.getByPlaceholder("비밀번호 (8자 이상)").fill(TEST_PASSWORD);
   await registerDialog.getByPlaceholder("비밀번호 확인").fill(TEST_PASSWORD);
+  const registerRequest = page.waitForResponse((response) => response.url().endsWith("/api/v1/auth/register") && response.request().method() === "POST");
   await registerDialog.getByRole("button", { name: "가입하기" }).click();
-  await expect(page.getByText(TEST_EMAIL)).toBeVisible();
+  await expectSafeApiSuccess(await registerRequest);
+  await expect(page.getByText(testEmail)).toBeVisible();
   const authCookie = (await context.cookies()).find((cookie) => cookie.name === "kstock_access_token");
   expect(authCookie?.httpOnly).toBe(true);
 
-  const verificationToken = await readOutboxToken(page, TEST_EMAIL);
-  await page.goto(`/verify-email?token=${verificationToken}`);
-  await expect(page.getByText("이메일 인증이 완료되었습니다.")).toBeVisible();
+  const verificationToken = await readOutboxToken(page, testEmail, "K-Stock Quant 이메일 인증");
+  const [verifyRequest] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/auth/verify-email" && response.request().method() === "POST"),
+    page.goto(`/verify-email?token=${verificationToken}`),
+  ]);
+  await expectSafeApiSuccess(verifyRequest);
+  await expect(page.getByRole("status")).toHaveText("이메일 인증이 완료되었습니다.");
 
   await page.goto("/forgot-password");
-  await page.getByPlaceholder("이메일").fill(TEST_EMAIL);
+  await page.getByPlaceholder("이메일").fill(testEmail);
+  const resetRequest = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/auth/password-reset/request" && response.request().method() === "POST");
   await page.getByRole("button", { name: "재설정 이메일 요청" }).click();
-  const resetToken = await readOutboxToken(page, TEST_EMAIL);
+  await expectSafeApiSuccess(await resetRequest);
+  await expect(page.getByText("입력한 이메일로 재설정 안내를 보냈습니다. 개발 환경에서는 outbox를 확인하세요.", { exact: true })).toBeVisible();
+  const resetToken = await readOutboxToken(page, testEmail, "K-Stock Quant 비밀번호 재설정");
   await page.goto(`/reset-password?token=${resetToken}`);
   await page.getByPlaceholder("새 비밀번호 (8자 이상)").fill("new-e2e-test-password");
   await page.getByPlaceholder("새 비밀번호 확인").fill("new-e2e-test-password");
-  await page.getByRole("button", { name: "비밀번호 재설정" }).click();
-  await expect(page.getByText("비밀번호가 재설정되었습니다. 새 비밀번호로 로그인하세요.")).toBeVisible();
-  await page.goto("/");
-  await page.getByPlaceholder("이메일").fill(TEST_EMAIL);
-  await page.getByPlaceholder("비밀번호").fill("new-e2e-test-password");
-  await page.getByRole("button", { name: "로그인" }).click();
-  await expect(page.getByText(TEST_EMAIL)).toBeVisible();
+  const [resetConfirm] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/auth/password-reset/confirm" && response.request().method() === "POST"),
+    page.getByRole("button", { name: "비밀번호 재설정" }).click(),
+  ]);
+  await expectSafeApiSuccess(resetConfirm);
+  await expect(page.getByRole("status")).toHaveText("비밀번호가 재설정되었습니다. 새 비밀번호로 로그인하세요.");
+  await page.getByRole("link", { name: "로그인하러 가기" }).click();
+  await page.getByRole("button", { name: "로그인", exact: true }).first().click();
+  const loginDialog = page.getByRole("dialog", { name: "로그인" });
+  await loginDialog.getByPlaceholder("이메일").fill(testEmail);
+  await loginDialog.getByPlaceholder("비밀번호").fill("new-e2e-test-password");
+  await loginDialog.getByRole("button", { name: "로그인", exact: true }).click();
+  await expect(page.getByText(testEmail)).toBeVisible();
 
   await page.getByRole("link", { name: "테스트전자" }).click();
   await expect(page.getByRole("heading", { name: "테스트전자" })).toBeVisible();
@@ -77,9 +105,13 @@ test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심
   await strategyDialog.getByLabel("품질 비중").fill("50");
   await strategyDialog.getByLabel("가치 비중").fill("25");
   await strategyDialog.getByLabel("모멘텀 비중").fill("25");
+  const strategySave = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/users/me/strategy/" && response.request().method() === "PUT");
   await strategyDialog.getByRole("button", { name: "저장" }).click();
+  await expectSafeApiSuccess(await strategySave);
+  const strategyLoad = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/users/me/strategy/" && response.request().method() === "GET");
   await page.reload();
   await page.getByRole("button", { name: "전략 설정" }).click();
+  await expectSafeApiSuccess(await strategyLoad);
   await expect(page.getByRole("dialog", { name: "랭킹 전략 설정" }).getByLabel("품질 비중")).toHaveValue("50");
   await page.getByRole("button", { name: "전략 설정 모달 닫기" }).click();
 
