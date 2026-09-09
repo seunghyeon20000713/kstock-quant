@@ -24,6 +24,7 @@ export DART_API_KEY="e2e-placeholder"
 export JWT_SECRET_KEY="e2e-test-jwt-secret-key-not-for-production"
 export AUTH_COOKIE_SECURE="false"
 export FRONTEND_ORIGIN="http://127.0.0.1:13000"
+export KSTOCK_E2E="1"
 
 "$e2e_python" backend/e2e_fixture.py
 exec "$e2e_python" -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 18001

@@ -14,6 +14,8 @@ from auth_service import (
     verify_password,
 )
 from auth_dependencies import get_current_user
+from email_auth_service import RESET_PASSWORD, VERIFY_EMAIL, consume_email_token, issue_email_token
+from email_service import get_latest_development_outbox
 from data_status_service import get_data_status
 from readiness_service import get_readiness_status
 from disclosure_repository import (
@@ -64,6 +66,18 @@ class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=8, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
 
+
+class TokenRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=512)
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirmRequest(TokenRequest):
+    new_password: str = Field(min_length=8, max_length=128)
+
 @app.get("/")
 def health_check():
     return {
@@ -109,9 +123,12 @@ def register_user(request: RegisterRequest):
             detail="이미 가입된 이메일입니다.",
         )
 
+    issue_email_token(user, VERIFY_EMAIL)
+
     return {
         "id": user.id,
         "email": user.email,
+        "email_verified": False,
         "message": "회원가입이 완료되었습니다.",
     }
 
@@ -171,6 +188,7 @@ def login_user(request: LoginRequest, response: Response, client_request: Reques
         "user": {
             "id": user.id,
             "email": user.email,
+            "email_verified": user.email_verified_at is not None,
         },
     }
 
@@ -180,7 +198,47 @@ def get_me(current_user: User = Depends(get_current_user)):
     return {
         "id": current_user.id,
         "email": current_user.email,
+        "email_verified": current_user.email_verified_at is not None,
     }
+
+
+@app.post("/api/v1/auth/verify-email/resend", status_code=status.HTTP_202_ACCEPTED)
+def resend_verification(current_user: User = Depends(get_current_user)):
+    if current_user.email_verified_at is None:
+        issue_email_token(current_user, VERIFY_EMAIL)
+    return {"message": "인증 이메일을 보냈습니다. 개발 환경에서는 outbox에 기록됩니다."}
+
+
+@app.post("/api/v1/auth/verify-email")
+def verify_email(request: TokenRequest):
+    if not consume_email_token(request.token, VERIFY_EMAIL):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="유효하지 않거나 만료된 인증 링크입니다.")
+    return {"message": "이메일 인증이 완료되었습니다."}
+
+
+@app.post("/api/v1/auth/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
+def request_password_reset(request: PasswordResetRequest):
+    user = get_user_by_email(str(request.email).lower())
+    if user is not None and user.is_active:
+        issue_email_token(user, RESET_PASSWORD)
+    return {"message": "입력한 이메일로 재설정 안내를 보냈습니다."}
+
+
+@app.post("/api/v1/auth/password-reset/confirm")
+def confirm_password_reset(request: PasswordResetConfirmRequest):
+    if not consume_email_token(request.token, RESET_PASSWORD, hash_password(request.new_password)):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="유효하지 않거나 만료된 재설정 링크입니다.")
+    return {"message": "비밀번호가 재설정되었습니다. 새 비밀번호로 로그인해 주세요."}
+
+
+@app.get("/api/v1/test/outbox/latest")
+def test_outbox_latest(email: EmailStr):
+    if os.getenv("KSTOCK_E2E") != "1":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    message = get_latest_development_outbox(str(email).lower())
+    if message is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return {"recipient": message.recipient, "subject": message.subject, "body": message.body, "created_at": message.created_at.isoformat()}
 
 
 @app.post("/api/v1/auth/change-password")

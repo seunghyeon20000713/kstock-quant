@@ -12,7 +12,7 @@ from models import Base, Stock
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-HEAD_REVISION = "20260909_0001"
+HEAD_REVISION = "20260909_0002"
 
 
 def alembic_config(database_url: str) -> Config:
@@ -52,7 +52,10 @@ def test_compatible_existing_database_is_stamped_then_preserves_rows(tmp_path):
     database_url = f"sqlite+pysqlite:///{tmp_path / 'existing-schema.db'}"
     engine = create_engine(database_url)
     try:
-        Base.metadata.create_all(bind=engine)
+        # Simulate the pre-email-auth schema that a legacy deployment has.
+        command.upgrade(alembic_config(database_url), "20260909_0001")
+        with engine.begin() as connection:
+            connection.execute(text("DROP TABLE alembic_version"))
         with engine.begin() as connection:
             connection.execute(
                 Stock.__table__.insert().values(

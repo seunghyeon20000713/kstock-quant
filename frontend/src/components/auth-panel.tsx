@@ -11,10 +11,12 @@ import {
 
 import { apiFetch, getApiError } from "@/lib/api";
 import { AccountSecurityModal } from "@/components/account-security-modal";
+import Link from "next/link";
 
 export type AuthUser = {
   id: number;
   email: string;
+  email_verified: boolean;
 };
 
 type AuthPanelProps = {
@@ -179,14 +181,25 @@ export function AuthPanel({
     }
   }
 
+  async function resendVerification() {
+    setMessage("");
+    try {
+      const response = await apiFetch("/api/v1/auth/verify-email/resend", { method: "POST" });
+      if (!response.ok) throw new Error(await getApiError(response));
+      setMessage("인증 이메일을 다시 준비했습니다. 개발 환경에서는 outbox를 확인하세요.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "인증 이메일 요청에 실패했습니다.");
+    }
+  }
+
   if (isLoading) {
     return <p className="text-sm text-slate-400">로그인 상태 확인 중...</p>;
   }
 
   if (user) {
     return (
-      <div className="flex items-center gap-3 text-right">
-        <p className="text-sm text-slate-300">{user.email}</p>
+      <div className="flex flex-wrap items-center justify-end gap-3 text-right">
+        <div><p className="text-sm text-slate-300">{user.email}</p>{!user.email_verified && <button type="button" onClick={resendVerification} className="text-xs text-amber-200 underline">이메일 인증 필요 · 재발송</button>}</div>
         <AccountSecurityModal onLoggedOut={onLoggedOut} />
         <button
           type="button"
@@ -242,6 +255,7 @@ export function AuthPanel({
         >
           회원가입
         </button>
+        <Link href="/forgot-password" className="text-sm text-slate-400 underline">비밀번호를 잊으셨나요?</Link>
         {message && (
           <p className="basis-full text-right text-sm text-rose-300">{message}</p>
         )}

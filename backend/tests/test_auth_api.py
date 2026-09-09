@@ -17,6 +17,7 @@ from auth_service import (
 )
 from auth_dependencies import get_current_user
 import main
+from email_auth_service import VERIFY_EMAIL, issue_email_token
 from main import (
     ChangePasswordRequest,
     LoginRequest,
@@ -27,7 +28,7 @@ from main import (
     register_user,
 )
 from database import SessionLocal
-from models import LoginFailure, User
+from models import AuthToken, DevelopmentEmailOutbox, LoginFailure, User
 
 
 def unauthenticated_request() -> Request:
@@ -256,3 +257,53 @@ def test_logout_all_devices_invalidates_existing_jwt():
     with pytest.raises(HTTPException) as error:
         get_current_user(request_with_token(previous_token), None)
     assert error.value.status_code == 401
+
+
+def test_verification_token_is_hashed_expires_and_is_single_use():
+    payload = RegisterRequest(email="verify@example.com", password="safe-test-password")
+    register_user(payload)
+    db = SessionLocal()
+    try:
+        token_record = db.query(AuthToken).one()
+        outbox = db.query(DevelopmentEmailOutbox).one()
+        token = outbox.body.split("token=", 1)[1]
+        assert token_record.token_hash != token
+    finally:
+        db.close()
+
+    assert main.verify_email(main.TokenRequest(token=token))["message"] == "이메일 인증이 완료되었습니다."
+    with pytest.raises(HTTPException):
+        main.verify_email(main.TokenRequest(token=token))
+
+    issue_email_token(get_test_user("verify@example.com"), VERIFY_EMAIL)
+    db = SessionLocal()
+    try:
+        expired = db.query(AuthToken).order_by(AuthToken.id.desc()).first()
+        expired.expires_at = datetime.now() - timedelta(seconds=1)
+        db.commit()
+        expired_token = db.query(DevelopmentEmailOutbox).order_by(DevelopmentEmailOutbox.id.desc()).first().body.split("token=", 1)[1]
+    finally:
+        db.close()
+    with pytest.raises(HTTPException):
+        main.verify_email(main.TokenRequest(token=expired_token))
+
+
+def test_password_reset_hides_account_existence_and_invalidates_sessions():
+    payload = RegisterRequest(email="reset-flow@example.com", password="safe-test-password")
+    register_user(payload)
+    known = main.request_password_reset(main.PasswordResetRequest(email=payload.email))
+    unknown = main.request_password_reset(main.PasswordResetRequest(email="unknown@example.com"))
+    assert known == unknown
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter_by(email=str(payload.email)).one()
+        previous_token = create_access_token(user.id, user.email, user.session_version)
+        outbox = db.query(DevelopmentEmailOutbox).order_by(DevelopmentEmailOutbox.id.desc()).first()
+        reset_token = outbox.body.split("token=", 1)[1]
+    finally:
+        db.close()
+
+    main.confirm_password_reset(main.PasswordResetConfirmRequest(token=reset_token, new_password="changed-password"))
+    with pytest.raises(HTTPException):
+        get_current_user(request_with_token(previous_token), None)
