@@ -35,6 +35,41 @@ type Ranking = {
   risk_warnings: string[];
 };
 
+type GradeFilter = "all" | Ranking["score_grade"];
+type RiskFilter = "all" | "has_warning" | "no_warning";
+
+const GRADE_FILTERS: Array<{ value: GradeFilter; label: string }> = [
+  { value: "all", label: "전체" },
+  { value: "우수", label: "우수" },
+  { value: "양호", label: "양호" },
+  { value: "관찰", label: "관찰" },
+  { value: "주의", label: "주의" },
+];
+
+function getQueryFilters() {
+  if (typeof window === "undefined") {
+    return { searchTerm: "", grade: "all" as GradeFilter, risk: "all" as RiskFilter, minimumScore: 0 };
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const grade = params.get("grade");
+  const risk = params.get("risk");
+  const parsedMinimumScore = Number(params.get("min_score"));
+
+  return {
+    searchTerm: params.get("q") ?? "",
+    grade: GRADE_FILTERS.some((filter) => filter.value === grade)
+      ? grade as GradeFilter
+      : "all" as GradeFilter,
+    risk: risk === "has_warning" || risk === "no_warning"
+      ? risk
+      : "all" as RiskFilter,
+    minimumScore: Number.isFinite(parsedMinimumScore)
+      ? Math.min(100, Math.max(0, parsedMinimumScore))
+      : 0,
+  };
+}
+
 type DataStatus = {
   metrics: {
     last_successful_krx_market_date: string | null;
@@ -116,6 +151,16 @@ export default function Home() {
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [favoriteError, setFavoriteError] = useState("");
   const [favoriteLoadingCode, setFavoriteLoadingCode] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState(() => getQueryFilters().searchTerm);
+  const [gradeFilter, setGradeFilter] = useState<GradeFilter>(
+    () => getQueryFilters().grade,
+  );
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>(
+    () => getQueryFilters().risk,
+  );
+  const [minimumScore, setMinimumScore] = useState(
+    () => getQueryFilters().minimumScore,
+  );
 
 
 
@@ -208,6 +253,35 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const normalizedSearchTerm = searchTerm.trim();
+    if (normalizedSearchTerm) {
+      params.set("q", normalizedSearchTerm);
+    } else {
+      params.delete("q");
+    }
+    if (gradeFilter === "all") {
+      params.delete("grade");
+    } else {
+      params.set("grade", gradeFilter);
+    }
+    if (riskFilter === "all") {
+      params.delete("risk");
+    } else {
+      params.set("risk", riskFilter);
+    }
+    if (minimumScore === 0) {
+      params.delete("min_score");
+    } else {
+      params.set("min_score", String(minimumScore));
+    }
+
+    const query = params.toString();
+    const path = window.location.pathname;
+    window.history.replaceState(null, "", query ? `${path}?${query}` : path);
+  }, [gradeFilter, minimumScore, riskFilter, searchTerm]);
+
+  useEffect(() => {
     if (!user) {
       return;
     }
@@ -278,7 +352,19 @@ export default function Home() {
   const rankingCandidates = showFavoritesOnly
     ? rankings.filter((ranking) => favoriteCodes.includes(ranking.stock_code))
     : rankings;
-  const sortedRankings = [...rankingCandidates].sort((first, second) => {
+  const normalizedSearchTerm = searchTerm.trim().toLocaleLowerCase("ko-KR");
+  const filteredRankings = rankingCandidates.filter((ranking) => {
+    const matchesSearch = !normalizedSearchTerm ||
+      ranking.company.toLocaleLowerCase("ko-KR").includes(normalizedSearchTerm) ||
+      ranking.stock_code.includes(normalizedSearchTerm);
+    const matchesGrade = gradeFilter === "all" || ranking.score_grade === gradeFilter;
+    const hasWarning = ranking.risk_warnings.length > 0;
+    const matchesRisk = riskFilter === "all" ||
+      (riskFilter === "has_warning" ? hasWarning : !hasWarning);
+
+    return matchesSearch && matchesGrade && matchesRisk && ranking.total_score >= minimumScore;
+  });
+  const sortedRankings = [...filteredRankings].sort((first, second) => {
   if (sortMode === "total") {
     return getPersonalizedScore(second, strategy) - getPersonalizedScore(first, strategy);
   }
@@ -300,6 +386,23 @@ export default function Home() {
   const visibleRankings = showAllRankings
     ? sortedRankings
     : sortedRankings.slice(0, 10);
+
+  function resetFilters() {
+    setSearchTerm("");
+    setGradeFilter("all");
+    setRiskFilter("all");
+    setMinimumScore(0);
+    setShowFavoritesOnly(false);
+    setShowAllRankings(false);
+  }
+
+  function updateMinimumScore(value: string) {
+    const nextScore = Number(value);
+    setMinimumScore(
+      Number.isFinite(nextScore) ? Math.min(100, Math.max(0, nextScore)) : 0,
+    );
+    setShowAllRankings(false);
+  }
 
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-12 text-slate-100">
@@ -455,7 +558,10 @@ export default function Home() {
 
   <button
     type="button"
-    onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
+    onClick={() => {
+      setShowFavoritesOnly(!showFavoritesOnly);
+      setShowAllRankings(false);
+    }}
     className={`rounded-full px-4 py-2 text-sm font-bold transition ${
       showFavoritesOnly
         ? "bg-amber-300 text-slate-950"
@@ -497,6 +603,78 @@ export default function Home() {
               <p>
                 최근 저장 공시 접수일: {formatDataDate(dataStatus?.disclosures.latest_received_at ?? null)}
               </p>
+            </div>
+            <div className="mt-5 grid gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-4 md:grid-cols-2 xl:grid-cols-4">
+              <label className="min-w-0 text-sm font-bold text-slate-300">
+                회사명·종목코드 검색
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(event) => {
+                    setSearchTerm(event.target.value);
+                    setShowAllRankings(false);
+                  }}
+                  placeholder="예: 삼성전자 또는 005930"
+                  className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-normal text-slate-100 outline-none placeholder:text-slate-500 focus:border-cyan-400"
+                />
+              </label>
+
+              <label className="text-sm font-bold text-slate-300">
+                등급
+                <select
+                  value={gradeFilter}
+                  onChange={(event) => {
+                    setGradeFilter(event.target.value as GradeFilter);
+                    setShowAllRankings(false);
+                  }}
+                  className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-normal text-slate-100 outline-none focus:border-cyan-400"
+                >
+                  {GRADE_FILTERS.map((filter) => (
+                    <option key={filter.value} value={filter.value}>
+                      {filter.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-sm font-bold text-slate-300">
+                위험 신호
+                <select
+                  value={riskFilter}
+                  onChange={(event) => {
+                    setRiskFilter(event.target.value as RiskFilter);
+                    setShowAllRankings(false);
+                  }}
+                  className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-normal text-slate-100 outline-none focus:border-cyan-400"
+                >
+                  <option value="all">전체</option>
+                  <option value="has_warning">주의 문구 있음</option>
+                  <option value="no_warning">주의 문구 없음</option>
+                </select>
+              </label>
+
+              <label className="text-sm font-bold text-slate-300">
+                최소 총점 (0~100)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={minimumScore}
+                  onChange={(event) => updateMinimumScore(event.target.value)}
+                  className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-normal text-slate-100 outline-none focus:border-cyan-400"
+                />
+              </label>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <p className="font-bold text-cyan-300">조건에 맞는 종목 {sortedRankings.length}개</p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="rounded-lg border border-slate-700 px-3 py-2 text-slate-300 transition hover:border-cyan-400 hover:text-cyan-300"
+              >
+                필터 초기화
+              </button>
             </div>
             <div className="mt-5 flex flex-wrap gap-2">
   <button
@@ -557,6 +735,17 @@ export default function Home() {
             <p className="p-6 text-slate-400">
               아직 랭킹을 계산할 재무지표가 없습니다.
             </p>
+          ) : sortedRankings.length === 0 ? (
+            <div className="p-6 text-slate-400">
+              <p>조건에 맞는 종목이 없습니다. 검색어나 필터 조건을 완화해 주세요.</p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-3 rounded-lg border border-cyan-400/40 px-3 py-2 text-sm font-bold text-cyan-300 transition hover:bg-cyan-400/10"
+              >
+                필터 초기화
+              </button>
+            </div>
           ) : (
             visibleRankings.map((ranking, index) => {
               const personalizedScore = getPersonalizedScore(ranking, strategy);
@@ -669,7 +858,7 @@ export default function Home() {
             })
           )}
 
-          {rankings.length > 10 && (
+          {sortedRankings.length > 10 && (
             <div className="border-t border-slate-800 p-4 text-center">
               <button
                 type="button"
@@ -678,7 +867,7 @@ export default function Home() {
               >
                 {showAllRankings
                   ? "상위 10개만 보기"
-                  : `나머지 ${rankings.length - 10}개 종목 더 보기`}
+                  : `나머지 ${sortedRankings.length - 10}개 종목 더 보기`}
               </button>
             </div>
           )}
