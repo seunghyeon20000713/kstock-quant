@@ -151,6 +151,7 @@ export default function Home() {
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [favoriteError, setFavoriteError] = useState("");
   const [favoriteLoadingCode, setFavoriteLoadingCode] = useState<string | null>(null);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [searchTerm, setSearchTerm] = useState(() => getQueryFilters().searchTerm);
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>(
     () => getQueryFilters().grade,
@@ -230,6 +231,35 @@ export default function Home() {
 
     void loadStrategy();
   }, [user]);
+
+  const loadUnreadNotifications = useCallback(async () => {
+    if (!user) {
+      setUnreadNotificationCount(0);
+      return;
+    }
+
+    try {
+      const response = await apiFetch("/api/v1/users/me/notifications/unread-count");
+      if (!response.ok) {
+        throw new Error(await getApiError(response));
+      }
+      const data = await response.json();
+      setUnreadNotificationCount(data.unread_count ?? 0);
+    } catch {
+      setUnreadNotificationCount(0);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadUnreadNotifications();
+    }, 0);
+    window.addEventListener("notifications-updated", loadUnreadNotifications);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("notifications-updated", loadUnreadNotifications);
+    };
+  }, [loadUnreadNotifications]);
 
   useEffect(() => {
     async function loadSession() {
@@ -424,6 +454,12 @@ export default function Home() {
             >
               ★ 내 관심 종목
             </Link>
+            <Link
+              href="/notifications"
+              className="rounded-lg border border-violet-300/60 px-3 py-2 text-sm font-bold text-violet-200 transition hover:bg-violet-300/10"
+            >
+              알림{user ? ` ${unreadNotificationCount}건` : ""}
+            </Link>
             <AuthPanel
               user={user}
               isLoading={isAuthLoading}
@@ -437,6 +473,7 @@ export default function Home() {
                 setFavoriteCodes([]);
                 setShowFavoritesOnly(false);
                 setStrategy(DEFAULT_STRATEGY);
+                setUnreadNotificationCount(0);
               }}
             />
           </div>

@@ -1,3 +1,4 @@
+import logging
 import time
 from datetime import date, datetime, timedelta
 
@@ -12,6 +13,7 @@ from metric_sync_run_repository import (
     publish_successful_metric_sync,
     record_failed_metric_sync_run,
 )
+from notification_service import create_ranking_change_notifications
 from quant_scoring import calculate_rankings
 from universe_service import get_kospi_universe_candidates
 from valuation_client import get_annual_valuation_inputs
@@ -21,6 +23,7 @@ BUSINESS_YEAR = "2025"
 MOMENTUM_LOOKBACK_DAYS = 180
 METRIC_REQUEST_INTERVAL_SECONDS = 0.25
 METRIC_COLLECTION_MAX_ATTEMPTS = 3
+logger = logging.getLogger(__name__)
 
 DATE_CHECK_STOCK_CODES = [
     "005930",
@@ -282,6 +285,14 @@ def main():
             data_unavailable_count=len(data_unavailable),
         )
         raise
+
+    try:
+        notification_count = create_ranking_change_notifications(run_id)
+        print(f"관심 종목 변화 알림 {notification_count}건 생성 완료")
+    except Exception:
+        # Ranking publication is already committed. Alerts are best-effort and
+        # must never turn a successful ranking run into a failed one.
+        logger.exception("관심 종목 변화 알림 생성 실패")
 
     print(
         f"{current_market_date} 기준 "

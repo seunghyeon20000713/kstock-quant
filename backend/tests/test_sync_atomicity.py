@@ -113,3 +113,57 @@ def test_collection_failure_does_not_replace_latest_successful_snapshot(monkeypa
         assert db.query(RankingSnapshot).count() == 1
     finally:
         db.close()
+
+
+def test_notification_failure_does_not_turn_a_published_run_into_failure(monkeypatch):
+    universe = [
+        {
+            "stock_code": f"{index:06d}",
+            "corp_code": f"{index:08d}",
+            "company": f"테스트{index}",
+            "market": "KOSPI",
+        }
+        for index in range(1, 21)
+    ]
+    snapshots = {
+        stock["stock_code"]: {"closing_price": 100.0, "listed_shares": 1000}
+        for stock in universe
+    }
+
+    monkeypatch.setattr(
+        sync_sample_metrics,
+        "get_latest_market_snapshots",
+        lambda stock_codes, start_date=None, **kwargs: ("20260102", snapshots),
+    )
+    monkeypatch.setattr(
+        sync_sample_metrics,
+        "get_kospi_universe_candidates",
+        lambda market_date: universe,
+    )
+    monkeypatch.setattr(sync_sample_metrics, "get_universe_size", lambda: 20)
+    monkeypatch.setattr(sync_sample_metrics.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        sync_sample_metrics,
+        "collect_stock_metric",
+        lambda stock, *_: {
+            "stock_code": stock["stock_code"],
+            "roe": 10.0,
+            "eps": 100.0,
+            "per": 10.0,
+            "pbr": 1.0,
+            "momentum_score": 5.0,
+            "total_score": None,
+        },
+    )
+    monkeypatch.setattr(
+        sync_sample_metrics,
+        "publish_successful_metric_sync",
+        lambda **kwargs: 77,
+    )
+    monkeypatch.setattr(
+        sync_sample_metrics,
+        "create_ranking_change_notifications",
+        lambda run_id: (_ for _ in ()).throw(RuntimeError("mock notification failure")),
+    )
+
+    sync_sample_metrics.main()

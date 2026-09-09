@@ -33,6 +33,7 @@ from user_repository import (
     update_password_and_rotate_session,
 )
 from favorite_router import router as favorite_router
+from notification_router import router as notification_router
 from strategy_router import router as strategy_router
 from models import User
 
@@ -51,6 +52,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(favorite_router)
+app.include_router(notification_router)
 app.include_router(strategy_router)
 class LoginRequest(BaseModel):
     email: EmailStr

@@ -232,6 +232,47 @@ class UserFavorite(Base):
     )
 
 
+class UserNotification(Base):
+    __tablename__ = "user_notifications"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "stock_code",
+            "ranking_snapshot_id",
+            "notification_type",
+            name="uq_user_notification_snapshot_type",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    stock_code: Mapped[str] = mapped_column(String(6), index=True, nullable=False)
+    company: Mapped[str] = mapped_column(String(200), nullable=False)
+    ranking_snapshot_id: Mapped[int] = mapped_column(
+        ForeignKey("ranking_snapshots.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    snapshot_date: Mapped[date] = mapped_column(Date, index=True, nullable=False)
+    notification_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    previous_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    current_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    previous_total_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    current_total_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_read: Mapped[bool] = mapped_column(default=False, index=True, nullable=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.now,
+        nullable=False,
+    )
+
+
 class UserRankingStrategy(Base):
     __tablename__ = "user_ranking_strategies"
 
