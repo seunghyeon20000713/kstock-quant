@@ -1,0 +1,63 @@
+import { expect, test } from "@playwright/test";
+
+const TEST_EMAIL = "e2e-user@example.com";
+const TEST_PASSWORD = "e2e-test-password";
+
+test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심 흐름", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "국내주식 퀀트 대시보드" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "테스트전자" })).toBeVisible();
+
+  await page.getByRole("button", { name: "회원가입" }).click();
+  const registerDialog = page.getByRole("dialog", { name: "회원가입" });
+  await registerDialog.getByPlaceholder("이메일").fill(TEST_EMAIL);
+  await registerDialog.getByPlaceholder("비밀번호 (8자 이상)").fill("short");
+  await registerDialog.getByPlaceholder("비밀번호 확인").fill("different");
+  await registerDialog.getByRole("button", { name: "가입하기" }).click();
+  await expect(registerDialog.getByText("비밀번호는 8자 이상이어야 합니다.")).toBeVisible();
+
+  await registerDialog.getByPlaceholder("비밀번호 (8자 이상)").fill(TEST_PASSWORD);
+  await registerDialog.getByPlaceholder("비밀번호 확인").fill(TEST_PASSWORD);
+  await registerDialog.getByRole("button", { name: "가입하기" }).click();
+  await expect(page.getByText(TEST_EMAIL)).toBeVisible();
+  const authCookie = (await context.cookies()).find((cookie) => cookie.name === "kstock_access_token");
+  expect(authCookie?.httpOnly).toBe(true);
+
+  await page.getByRole("link", { name: "테스트전자" }).click();
+  await expect(page.getByRole("heading", { name: "테스트전자" })).toBeVisible();
+  await page.getByRole("button", { name: "☆ 관심 종목 추가" }).click();
+  await expect(page.getByText("관심 종목에 추가했습니다.")).toBeVisible();
+
+  await page.getByRole("link", { name: "대시보드로 돌아가기" }).click();
+  await page.getByRole("link", { name: /내 관심 종목/ }).click();
+  await expect(page.getByRole("heading", { name: "내 관심 종목" })).toBeVisible();
+  await expect(page.getByText("테스트전자").first()).toBeVisible();
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "전략 설정" }).click();
+  const strategyDialog = page.getByRole("dialog", { name: "랭킹 전략 설정" });
+  await strategyDialog.getByLabel("품질 비중").fill("50");
+  await strategyDialog.getByLabel("가치 비중").fill("25");
+  await strategyDialog.getByLabel("모멘텀 비중").fill("25");
+  await strategyDialog.getByRole("button", { name: "저장" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "전략 설정" }).click();
+  await expect(page.getByRole("dialog", { name: "랭킹 전략 설정" }).getByLabel("품질 비중")).toHaveValue("50");
+  await page.getByRole("button", { name: "전략 설정 모달 닫기" }).click();
+
+  await page.getByRole("button", { name: "알림 설정" }).click();
+  const notificationDialog = page.getByRole("dialog", { name: "관심 종목 알림 설정" });
+  await notificationDialog.getByRole("spinbutton", { name: "순위 변화 기준" }).fill("8");
+  await notificationDialog.getByRole("spinbutton", { name: "총점 변화 기준" }).fill("15");
+  await notificationDialog.getByRole("button", { name: "저장" }).click();
+  await expect(notificationDialog.getByText("알림 설정을 저장했습니다.")).toBeVisible();
+  await notificationDialog.getByRole("button", { name: "알림 설정 모달 닫기" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "알림 설정" }).click();
+  await expect(page.getByRole("dialog", { name: "관심 종목 알림 설정" }).getByRole("spinbutton", { name: "순위 변화 기준" })).toHaveValue("8");
+  await page.getByRole("button", { name: "알림 설정 모달 닫기" }).click();
+
+  await page.getByRole("button", { name: "로그아웃" }).click();
+  await page.goto("/favorites");
+  await expect(page.getByText("관심 종목은 로그인한 사용자에게만 제공됩니다.")).toBeVisible();
+});

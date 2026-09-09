@@ -17,6 +17,10 @@
 2. API·Worker·PostgreSQL은 `docker compose --env-file .env -f infrastructure/docker-compose.yml up --build`로 실행합니다. 이 개발용 Compose는 PostgreSQL과 API 포트를 로컬에서 열어 둡니다.
 3. 프론트 개발 서버는 `cd frontend && npm run dev`로 별도 실행합니다. 로컬에서는 `FRONTEND_ORIGIN`을 프론트 주소로, `NEXT_PUBLIC_API_BASE_URL`을 API 주소로 설정하고 `AUTH_COOKIE_SECURE`은 HTTPS 여부에 맞춥니다.
 
+## E2E 브라우저 테스트
+
+`cd frontend && npm run test:e2e`를 실행하면 Playwright가 전용 SQLite fixture와 테스트 전용 환경변수로 backend·frontend를 시작합니다. 실제 OpenDART·KRX, 로컬 `.env`, 개발 DB는 사용하지 않습니다. 최초 한 번은 `npx playwright install chromium`으로 테스트 브라우저를 설치합니다.
+
 ## 운영 배포 전 체크리스트
 
 - `infrastructure/docker-compose.prod.yml`을 사용합니다. 이 구성은 PostgreSQL·backend 포트를 호스트에 공개하지 않고 Nginx만 HTTP 포트를 엽니다.
