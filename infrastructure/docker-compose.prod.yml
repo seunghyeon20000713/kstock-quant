@@ -24,7 +24,7 @@ services:
       - ../.env
     environment:
       POSTGRES_HOST: db
-    command: ["python", "init_db.py"]
+    command: ["python", "migration_bootstrap.py"]
     depends_on:
       db:
         condition: service_healthy

@@ -1,15 +1,9 @@
 import os
-from pathlib import Path
 
-from dotenv import load_dotenv
-from sqlalchemy import URL
-
-env_path = Path(__file__).resolve().parents[1] / ".env"
-if not os.getenv("DATABASE_URL"):
-    load_dotenv(env_path)
+from database_url import get_database_url
 
 DART_API_KEY = os.getenv("DART_API_KEY")
-DATABASE_URL = os.getenv("DATABASE_URL")
+DATABASE_URL = get_database_url()
 
 POSTGRES_DB = os.getenv("POSTGRES_DB")
 POSTGRES_USER = os.getenv("POSTGRES_USER")
@@ -37,16 +31,3 @@ def get_universe_size() -> int:
 
 if not DART_API_KEY:
     raise RuntimeError("DART_API_KEY가 .env 파일에 없습니다.")
-
-if not DATABASE_URL and not all([POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD]):
-    raise RuntimeError("PostgreSQL 설정이 .env 파일에 없습니다.")
-
-if not DATABASE_URL:
-    DATABASE_URL = URL.create(
-        drivername="postgresql+psycopg",
-        username=POSTGRES_USER,
-        password=POSTGRES_PASSWORD,
-        host=POSTGRES_HOST,
-        port=5432,
-        database=POSTGRES_DB,
-    )

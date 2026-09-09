@@ -3,6 +3,7 @@ uvicorn[standard]
 httpx
 python-dotenv
 sqlalchemy
+alembic
 psycopg[binary]
 requests
 pwdlib[argon2]
