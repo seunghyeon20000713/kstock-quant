@@ -2,6 +2,7 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 import notification_router
+import pytest
 from database import SessionLocal
 from models import (
     MetricSyncRun,
@@ -12,6 +13,12 @@ from models import (
 )
 from notification_repository import get_unread_notification_count, get_user_notifications
 from notification_service import create_ranking_change_notifications
+from notification_router import NotificationSettingsRequest
+from user_notification_settings_repository import (
+    DEFAULT_NOTIFICATION_SETTINGS,
+    get_user_notification_settings,
+    save_user_notification_settings,
+)
 
 
 def add_successful_run(db, snapshot_date: date) -> MetricSyncRun:
@@ -161,3 +168,84 @@ def test_notification_api_read_state_is_isolated_per_user():
         first_user.id,
         second_notification_id,
     )
+
+
+def test_notification_settings_default_save_and_server_validation():
+    db = SessionLocal()
+    try:
+        user = add_user(db, "settings@example.com")
+        db.commit()
+        user_id = user.id
+    finally:
+        db.close()
+
+    assert get_user_notification_settings(user_id) == DEFAULT_NOTIFICATION_SETTINGS
+
+    request = NotificationSettingsRequest(
+        rank_change_threshold=8,
+        score_change_threshold=15,
+        notify_rank_up=True,
+        notify_rank_down=False,
+        notify_score_up=False,
+        notify_score_down=True,
+    )
+    assert notification_router.update_notification_settings(
+        request,
+        SimpleNamespace(id=user_id),
+    ) == {
+        "rank_change_threshold": 8,
+        "score_change_threshold": 15,
+        "notify_rank_up": True,
+        "notify_rank_down": False,
+        "notify_score_up": False,
+        "notify_score_down": True,
+    }
+    assert get_user_notification_settings(user_id)["rank_change_threshold"] == 8
+
+    with pytest.raises(ValueError):
+        NotificationSettingsRequest(
+            rank_change_threshold=0,
+            score_change_threshold=51,
+            notify_rank_up=True,
+            notify_rank_down=True,
+            notify_score_up=True,
+            notify_score_down=True,
+        )
+
+
+def test_notification_generation_uses_each_users_settings():
+    db = SessionLocal()
+    try:
+        seed_stocks(db)
+        default_user = add_user(db, "default-settings@example.com")
+        strict_user = add_user(db, "strict-settings@example.com")
+        db.add_all(
+            [
+                UserFavorite(user_id=default_user.id, stock_code="000001"),
+                UserFavorite(user_id=strict_user.id, stock_code="000001"),
+            ]
+        )
+        previous_run = add_successful_run(db, date(2026, 1, 2))
+        add_snapshot(db, previous_run, "000001", rank=10, score=50.0)
+        current_run = add_successful_run(db, date(2026, 1, 3))
+        add_snapshot(db, current_run, "000001", rank=4, score=61.0)
+        db.commit()
+        current_run_id = current_run.id
+        default_user_id = default_user.id
+        strict_user_id = strict_user.id
+    finally:
+        db.close()
+
+    save_user_notification_settings(
+        strict_user_id,
+        rank_change_threshold=20,
+        score_change_threshold=50,
+        notify_rank_up=True,
+        notify_rank_down=True,
+        notify_score_up=True,
+        notify_score_down=True,
+    )
+
+    assert create_ranking_change_notifications(current_run_id) == 2
+    assert len(get_user_notifications(default_user_id)) == 2
+    assert get_user_notifications(strict_user_id) == []

@@ -8,6 +8,7 @@ import {
   StrategySettingsModal,
   type RankingStrategy,
 } from "@/components/strategy-settings-modal";
+import { NotificationSettingsModal } from "@/components/notification-settings-modal";
 import { apiFetch, getApiError } from "@/lib/api";
 
 type Disclosure = {
@@ -460,6 +461,7 @@ export default function Home() {
             >
               알림{user ? ` ${unreadNotificationCount}건` : ""}
             </Link>
+            <NotificationSettingsModal user={user} />
             <AuthPanel
               user={user}
               isLoading={isAuthLoading}

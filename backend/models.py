@@ -273,6 +273,41 @@ class UserNotification(Base):
     )
 
 
+class UserNotificationSettings(Base):
+    __tablename__ = "user_notification_settings"
+
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_user_notification_settings_user"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    rank_change_threshold: Mapped[int] = mapped_column(
+        Integer,
+        default=5,
+        nullable=False,
+    )
+    score_change_threshold: Mapped[int] = mapped_column(
+        Integer,
+        default=10,
+        nullable=False,
+    )
+    notify_rank_up: Mapped[bool] = mapped_column(default=True, nullable=False)
+    notify_rank_down: Mapped[bool] = mapped_column(default=True, nullable=False)
+    notify_score_up: Mapped[bool] = mapped_column(default=True, nullable=False)
+    notify_score_down: Mapped[bool] = mapped_column(default=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.now,
+        onupdate=datetime.now,
+        nullable=False,
+    )
+
+
 class UserRankingStrategy(Base):
     __tablename__ = "user_ranking_strategies"
 

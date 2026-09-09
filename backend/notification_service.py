@@ -1,5 +1,3 @@
-import logging
-
 from sqlalchemy import select
 
 from database import SessionLocal
@@ -10,12 +8,10 @@ from models import (
     UserFavorite,
     UserNotification,
 )
-
-
-logger = logging.getLogger(__name__)
-RANK_CHANGE_THRESHOLD = 5
-SCORE_CHANGE_THRESHOLD = 10.0
-
+from user_notification_settings_repository import (
+    DEFAULT_NOTIFICATION_SETTINGS,
+    get_notification_settings_by_user_ids,
+)
 
 def create_ranking_change_notifications(metric_sync_run_id: int) -> int:
     """Create idempotent favorite alerts after a successfully published run."""
@@ -56,6 +52,13 @@ def create_ranking_change_notifications(metric_sync_run_id: int) -> int:
                 favorites_by_stock_code.setdefault(favorite.stock_code, []).append(
                     favorite.user_id
                 )
+            settings_by_user_id = get_notification_settings_by_user_ids(
+                {
+                    user_id
+                    for user_ids in favorites_by_stock_code.values()
+                    for user_id in user_ids
+                }
+            )
             company_by_stock_code = dict(
                 db.execute(select(Stock.stock_code, Stock.company)).all()
             )
@@ -67,19 +70,36 @@ def create_ranking_change_notifications(metric_sync_run_id: int) -> int:
                 if previous is None or not user_ids:
                     continue
 
-                notification_types: list[str] = []
                 rank_change = previous.rank - current.rank
                 score_change = current.total_score - previous.total_score
-                if rank_change >= RANK_CHANGE_THRESHOLD:
-                    notification_types.append("rank_up")
-                elif rank_change <= -RANK_CHANGE_THRESHOLD:
-                    notification_types.append("rank_down")
-                if score_change >= SCORE_CHANGE_THRESHOLD:
-                    notification_types.append("score_up")
-                elif score_change <= -SCORE_CHANGE_THRESHOLD:
-                    notification_types.append("score_down")
 
                 for user_id in user_ids:
+                    settings = settings_by_user_id.get(
+                        user_id,
+                        DEFAULT_NOTIFICATION_SETTINGS,
+                    )
+                    notification_types: list[str] = []
+                    if (
+                        settings["notify_rank_up"]
+                        and rank_change >= settings["rank_change_threshold"]
+                    ):
+                        notification_types.append("rank_up")
+                    elif (
+                        settings["notify_rank_down"]
+                        and rank_change <= -settings["rank_change_threshold"]
+                    ):
+                        notification_types.append("rank_down")
+                    if (
+                        settings["notify_score_up"]
+                        and score_change >= settings["score_change_threshold"]
+                    ):
+                        notification_types.append("score_up")
+                    elif (
+                        settings["notify_score_down"]
+                        and score_change <= -settings["score_change_threshold"]
+                    ):
+                        notification_types.append("score_down")
+
                     for notification_type in notification_types:
                         existing = db.scalar(
                             select(UserNotification.id).where(
