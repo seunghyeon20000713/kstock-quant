@@ -7,6 +7,8 @@ test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "국내주식 퀀트 대시보드" })).toBeVisible();
   await expect(page.getByRole("link", { name: "테스트전자" })).toBeVisible();
+  await expect(page.getByText("재무지표 기준일: 2026-01-05")).toBeVisible();
+  await expect(page.getByText("완료 시각: 2026-01-06 03:01 KST")).toBeVisible();
 
   await page.getByRole("button", { name: "회원가입" }).click();
   const registerDialog = page.getByRole("dialog", { name: "회원가입" });

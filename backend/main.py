@@ -15,6 +15,7 @@ from auth_service import (
 )
 from auth_dependencies import get_current_user
 from data_status_service import get_data_status
+from readiness_service import get_readiness_status
 from disclosure_repository import (
     get_saved_disclosures,
     get_saved_disclosures_by_stock_code,
@@ -69,6 +70,19 @@ def health_check():
         "status": "ok",
         "message": "K-Stock Quant API is running",
     }
+
+
+@app.get("/health/live")
+def live_check():
+    return {"status": "live"}
+
+
+@app.get("/health/ready")
+def ready_check(response: Response):
+    readiness = get_readiness_status()
+    if not readiness["ready"]:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return readiness
 
 
 @app.post(

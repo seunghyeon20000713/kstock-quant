@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 
 import { type AuthUser } from "@/components/auth-panel";
 import { apiFetch, getApiError } from "@/lib/api";
+import { formatCalendarDate } from "@/lib/date-time";
 
 type RankingDetail = {
   company: string;
@@ -124,7 +125,7 @@ function RankingTrendChart({ title, history, valueKey }: TrendChartProps) {
         <path d={linePath} fill="none" stroke="#22d3ee" strokeWidth="3" />
         {pointCoordinates.map(({ x, y }, index) => {
           const item = history[index];
-          const label = `${item.snapshot_date}: ${valueText(item)}`;
+          const label = `${formatCalendarDate(item.snapshot_date)}: ${valueText(item)}`;
 
           return (
             <circle
@@ -164,7 +165,7 @@ function RankingTrendChart({ title, history, valueKey }: TrendChartProps) {
           fill="#94a3b8"
           fontSize="11"
         >
-          {history[0].snapshot_date}
+          {formatCalendarDate(history[0].snapshot_date)}
         </text>
         <text
           x={width - padding.right}
@@ -173,11 +174,11 @@ function RankingTrendChart({ title, history, valueKey }: TrendChartProps) {
           fontSize="11"
           textAnchor="end"
         >
-          {history[history.length - 1].snapshot_date}
+          {formatCalendarDate(history[history.length - 1].snapshot_date)}
         </text>
       </svg>
       <p className="mt-2 text-sm text-cyan-200" aria-live="polite">
-        선택: {selected.snapshot_date} · {valueText(selected)}
+        선택: {formatCalendarDate(selected.snapshot_date)} · {valueText(selected)}
       </p>
     </figure>
   );
@@ -229,13 +230,6 @@ function getScoreSummary(ranking: RankingDetail) {
     strengths,
     cautions,
   };
-}
-
-function formatDisclosureDate(value: string) {
-  if (value.length !== 8) {
-    return value;
-  }
-  return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
 }
 
 export default function StockDetailPage() {
@@ -528,7 +522,7 @@ const rankChange =
     </span>
   ) : rankChange === null ? (
     <span className="text-slate-400">
-      순위 기록 시작 · {latestHistory.snapshot_date}
+      순위 기록 시작 · {formatCalendarDate(latestHistory.snapshot_date)}
     </span>
   ) : rankChange > 0 ? (
     <span className="text-emerald-300">
@@ -651,7 +645,7 @@ const rankChange =
                   <>
                     <p className="font-bold text-slate-100">{disclosure.report_name}</p>
                     <p className="mt-1 text-sm text-slate-400">
-                      접수일 {formatDisclosureDate(disclosure.received_at)}
+                      접수일 {formatCalendarDate(disclosure.received_at)}
                     </p>
                   </>
                 );

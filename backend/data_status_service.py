@@ -1,13 +1,16 @@
+from datetime import datetime
+
 from sqlalchemy import desc, func, select
 
 from database import SessionLocal
 from models import Disclosure, DisclosureSyncRun, DisclosureSyncState, MetricSyncRun
+from worker_heartbeat_repository import get_worker_status
 
 
 DISCLOSURE_SOURCE = "opendart"
 
 
-def get_data_status() -> dict:
+def get_data_status(now: datetime | None = None) -> dict:
     """Return persisted collection freshness data without side effects."""
     db = SessionLocal()
 
@@ -112,6 +115,7 @@ def get_data_status() -> dict:
                     else None
                 ),
             },
+            "worker": get_worker_status(now=now),
         }
     finally:
         db.close()

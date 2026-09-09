@@ -28,6 +28,13 @@ def test_data_status_returns_empty_state_without_collection_history():
             "latest_received_at": None,
             "latest_run_status": None,
         },
+        "worker": {
+            "is_healthy": False,
+            "last_heartbeat_at": None,
+            "started_at": None,
+            "last_error": None,
+            "stale_after_seconds": 1800,
+        },
     }
 
 
@@ -103,3 +110,4 @@ def test_data_status_uses_last_successful_metrics_and_latest_run_status():
         "latest_received_at": date(2026, 1, 4),
         "latest_run_status": "failed",
     }
+    assert status["worker"]["is_healthy"] is False

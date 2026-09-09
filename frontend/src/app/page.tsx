@@ -10,6 +10,7 @@ import {
 } from "@/components/strategy-settings-modal";
 import { NotificationSettingsModal } from "@/components/notification-settings-modal";
 import { apiFetch, getApiError } from "@/lib/api";
+import { formatCalendarDate, formatKstDateTime } from "@/lib/date-time";
 
 type Disclosure = {
   company: string;
@@ -88,15 +89,13 @@ type DataStatus = {
     latest_received_at: string | null;
     latest_run_status: "success" | "failed" | null;
   };
+  worker: {
+    is_healthy: boolean;
+    last_heartbeat_at: string | null;
+    last_error: string | null;
+    stale_after_seconds: number;
+  };
 };
-
-function formatDataDate(value: string | null) {
-  if (!value) {
-    return "수집 이력 없음";
-  }
-
-  return value.replace("T", " ").slice(0, 16);
-}
 
 function gradeClassName(grade: Ranking["score_grade"]) {
   return {
@@ -626,10 +625,10 @@ export default function Home() {
             </p>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-400">
               <p>
-                재무지표 기준일: {formatDataDate(dataStatus?.metrics.last_successful_krx_market_date ?? null)}
+                재무지표 기준일: {formatCalendarDate(dataStatus?.metrics.last_successful_krx_market_date)}
               </p>
               <p>
-                완료 시각: {formatDataDate(dataStatus?.metrics.last_successful_finished_at ?? null)}
+                완료 시각: {formatKstDateTime(dataStatus?.metrics.last_successful_finished_at)}
               </p>
               <p>
                 대상/성공/실패: {dataStatus?.metrics.last_successful_target_count ?? "-"}/
@@ -637,10 +636,13 @@ export default function Home() {
                 {dataStatus?.metrics.last_successful_failure_count ?? "-"}
               </p>
               <p>
-                공시 마지막 수집: {formatDataDate(dataStatus?.disclosures.last_success_at ?? null)}
+                공시 마지막 수집: {formatKstDateTime(dataStatus?.disclosures.last_success_at)}
               </p>
               <p>
-                최근 저장 공시 접수일: {formatDataDate(dataStatus?.disclosures.latest_received_at ?? null)}
+                최근 저장 공시 접수일: {formatCalendarDate(dataStatus?.disclosures.latest_received_at)}
+              </p>
+              <p className={dataStatus?.worker.is_healthy ? "text-emerald-300" : "text-amber-200"}>
+                Worker 상태: {dataStatus?.worker.is_healthy ? "정상" : "확인 필요"} · 마지막 확인 {formatKstDateTime(dataStatus?.worker.last_heartbeat_at)}
               </p>
             </div>
             <div className="mt-5 grid gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-4 md:grid-cols-2 xl:grid-cols-4">
@@ -933,7 +935,7 @@ export default function Home() {
                 </p>
               </div>
               <p className="text-sm text-cyan-400">
-                {disclosure.stock_code ?? "비상장"} · {disclosure.received_at}
+                {disclosure.stock_code ?? "비상장"} · {formatCalendarDate(disclosure.received_at)}
               </p>
             </div>
           ))}

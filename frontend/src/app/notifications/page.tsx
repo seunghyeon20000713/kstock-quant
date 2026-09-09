@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { type AuthUser } from "@/components/auth-panel";
 import { apiFetch, getApiError } from "@/lib/api";
+import { formatCalendarDate, formatKstDateTime } from "@/lib/date-time";
 
 type Notification = {
   id: number;
@@ -13,6 +14,7 @@ type Notification = {
   snapshot_date: string;
   message: string;
   is_read: boolean;
+  created_at: string;
 };
 
 export default function NotificationsPage() {
@@ -168,7 +170,7 @@ export default function NotificationsPage() {
                       </Link>
                       <p className="mt-2 text-slate-200">{notification.message}</p>
                       <p className="mt-2 text-sm text-slate-400">
-                        기준일 {notification.snapshot_date}
+                        기준일 {formatCalendarDate(notification.snapshot_date)} · 알림 시각 {formatKstDateTime(notification.created_at)}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
