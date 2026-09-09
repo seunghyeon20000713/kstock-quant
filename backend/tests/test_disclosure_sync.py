@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import date
 
 import httpx
 import pytest
@@ -6,7 +7,10 @@ import pytest
 import dart_client
 import main as api_main
 from database import SessionLocal
-from disclosure_repository import save_disclosures_and_update_state
+from disclosure_repository import (
+    get_saved_disclosures_by_stock_code,
+    save_disclosures_and_update_state,
+)
 from jobs import sync_disclosures
 from models import Disclosure, DisclosureSyncRun, DisclosureSyncState
 
@@ -141,3 +145,63 @@ def test_disclosure_api_reads_stored_records_only(monkeypatch):
         "total_count": 1,
         "disclosures": stored,
     }
+
+
+def test_stock_disclosure_api_returns_at_most_ten_stored_records(monkeypatch):
+    stored = [
+        {
+            "company": "저장회사",
+            "stock_code": "005930",
+            "report_name": "분기보고서",
+            "received_at": "20260102",
+            "receipt_no": "202601020001",
+        }
+    ]
+    calls = []
+
+    def get_stored(stock_code, limit):
+        calls.append((stock_code, limit))
+        return stored
+
+    monkeypatch.setattr(api_main, "get_saved_disclosures_by_stock_code", get_stored)
+
+    assert api_main.stock_disclosures("005930") == {
+        "stock_code": "005930",
+        "count": 1,
+        "disclosures": stored,
+    }
+    assert calls == [("005930", 10)]
+
+
+def test_stock_disclosure_repository_returns_latest_ten_for_requested_stock():
+    db = SessionLocal()
+    try:
+        for index in range(1, 12):
+            db.add(
+                Disclosure(
+                    company="저장회사",
+                    stock_code="005930",
+                    receipt_no=f"202601{index:02d}0001",
+                    report_name=f"공시 {index}",
+                    received_at=date(2026, 1, index),
+                )
+            )
+        db.add(
+            Disclosure(
+                company="다른회사",
+                stock_code="000660",
+                receipt_no="202601120001",
+                report_name="다른 종목 공시",
+                received_at=date(2026, 1, 12),
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    disclosures = get_saved_disclosures_by_stock_code("005930")
+
+    assert len(disclosures) == 10
+    assert disclosures[0]["received_at"] == "20260111"
+    assert disclosures[-1]["received_at"] == "20260102"
+    assert all(item["stock_code"] == "005930" for item in disclosures)

@@ -227,3 +227,32 @@ def get_saved_disclosures(limit: int = 20) -> list[dict]:
         ]
     finally:
         db.close()
+
+
+def get_saved_disclosures_by_stock_code(
+    stock_code: str,
+    limit: int = 10,
+) -> list[dict]:
+    """Return only already-persisted disclosures for one stock."""
+    db = SessionLocal()
+
+    try:
+        records = db.scalars(
+            select(Disclosure)
+            .where(Disclosure.stock_code == stock_code)
+            .order_by(Disclosure.received_at.desc(), Disclosure.id.desc())
+            .limit(limit)
+        ).all()
+
+        return [
+            {
+                "company": record.company,
+                "stock_code": record.stock_code,
+                "report_name": record.report_name,
+                "received_at": record.received_at.strftime("%Y%m%d"),
+                "receipt_no": record.receipt_no,
+            }
+            for record in records
+        ]
+    finally:
+        db.close()

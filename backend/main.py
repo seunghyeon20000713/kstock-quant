@@ -15,7 +15,10 @@ from auth_service import (
 )
 from auth_dependencies import get_current_user
 from data_status_service import get_data_status
-from disclosure_repository import get_saved_disclosures
+from disclosure_repository import (
+    get_saved_disclosures,
+    get_saved_disclosures_by_stock_code,
+)
 from ranking_service import get_latest_rankings, get_ranking_detail
 from ranking_snapshot_repository import get_ranking_history
 from login_failure_repository import (
@@ -235,6 +238,17 @@ def stored_disclosures():
 
     return {
         "total_count": len(disclosures),
+        "disclosures": disclosures,
+    }
+
+
+@app.get("/api/v1/stocks/{stock_code}/disclosures")
+def stock_disclosures(stock_code: str):
+    disclosures = get_saved_disclosures_by_stock_code(stock_code, limit=10)
+
+    return {
+        "stock_code": stock_code,
+        "count": len(disclosures),
         "disclosures": disclosures,
     }
 

@@ -33,6 +33,13 @@ type RankingHistoryItem = {
   value_score: number | null;
   momentum_score: number | null;
 };
+type StockDisclosure = {
+  company: string;
+  stock_code: string | null;
+  report_name: string;
+  received_at: string;
+  receipt_no: string | null;
+};
 
 type TrendChartProps = {
   title: string;
@@ -223,12 +230,23 @@ function getScoreSummary(ranking: RankingDetail) {
     cautions,
   };
 }
+
+function formatDisclosureDate(value: string) {
+  if (value.length !== 8) {
+    return value;
+  }
+  return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
+}
+
 export default function StockDetailPage() {
   const params = useParams<{ stock_code: string }>();
   const [ranking, setRanking] = useState<RankingDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [detailError, setDetailError] = useState("");
   const [history, setHistory] = useState<RankingHistoryItem[]>([]);
+  const [disclosures, setDisclosures] = useState<StockDisclosure[]>([]);
+  const [disclosuresError, setDisclosuresError] = useState("");
+  const [isDisclosuresLoading, setIsDisclosuresLoading] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
@@ -262,6 +280,27 @@ export default function StockDetailPage() {
         setDetailError(
           error instanceof Error ? error.message : "랭킹 이력을 불러오지 못했습니다.",
         );
+      }
+
+      setIsDisclosuresLoading(true);
+      setDisclosuresError("");
+      try {
+        const disclosureResponse = await apiFetch(
+          `/api/v1/stocks/${params.stock_code}/disclosures`,
+        );
+        if (!disclosureResponse.ok) {
+          throw new Error(await getApiError(disclosureResponse));
+        }
+        const disclosureData = await disclosureResponse.json();
+        setDisclosures(disclosureData.disclosures ?? []);
+      } catch (error) {
+        setDisclosuresError(
+          error instanceof Error
+            ? error.message
+            : "최근 공시를 불러오지 못했습니다.",
+        );
+      } finally {
+        setIsDisclosuresLoading(false);
       }
     } catch (error) {
       setDetailError(
@@ -580,6 +619,68 @@ const rankChange =
                 valueKey="total_score"
               />
             </div>
+          )}
+        </section>
+
+        <section className="mt-10 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+          <div className="border-b border-slate-800 p-6">
+            <h2 className="text-2xl font-bold">최근 공시</h2>
+            <p className="mt-2 text-slate-400">
+              OpenDART에서 수집해 저장된 이 기업의 최근 공시 최대 10건입니다.
+            </p>
+          </div>
+          {isDisclosuresLoading && disclosures.length === 0 ? (
+            <p className="p-6 text-slate-400">최근 공시를 불러오는 중...</p>
+          ) : disclosuresError && disclosures.length === 0 ? (
+            <div className="p-6 text-slate-400">
+              <p>최근 공시를 불러오지 못했습니다. {disclosuresError}</p>
+              <button
+                type="button"
+                onClick={() => void loadRanking()}
+                className="mt-3 rounded-lg border border-cyan-400/40 px-3 py-2 text-sm font-bold text-cyan-300 transition hover:bg-cyan-400/10"
+              >
+                다시 시도
+              </button>
+            </div>
+          ) : disclosures.length === 0 ? (
+            <p className="p-6 text-slate-400">저장된 최근 공시가 없습니다.</p>
+          ) : (
+            <div className="divide-y divide-slate-800">
+              {disclosures.map((disclosure, index) => {
+                const content = (
+                  <>
+                    <p className="font-bold text-slate-100">{disclosure.report_name}</p>
+                    <p className="mt-1 text-sm text-slate-400">
+                      접수일 {formatDisclosureDate(disclosure.received_at)}
+                    </p>
+                  </>
+                );
+
+                return disclosure.receipt_no ? (
+                  <a
+                    key={`${disclosure.receipt_no}-${index}`}
+                    href={`https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${disclosure.receipt_no}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block p-5 transition hover:bg-slate-800/60 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                  >
+                    {content}
+                    <span className="mt-2 inline-block text-xs font-bold text-cyan-300">
+                      OpenDART 원문 보기 ↗
+                    </span>
+                  </a>
+                ) : (
+                  <div key={`${disclosure.report_name}-${index}`} className="p-5">
+                    {content}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {disclosuresError && disclosures.length > 0 && (
+            <p className="border-t border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-100">
+              최근 공시를 새로 불러오지 못해 마지막으로 불러온 목록을 표시합니다.
+            </p>
           )}
         </section>
 
