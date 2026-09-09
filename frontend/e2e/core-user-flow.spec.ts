@@ -39,6 +39,12 @@ test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심
   await expect(page.getByRole("link", { name: "테스트전자" })).toBeVisible();
   await expect(page.getByText("재무지표 기준일: 2026-01-05")).toBeVisible();
   await expect(page.getByText("완료 시각: 2026-01-06 03:01 KST")).toBeVisible();
+  await expect(page.getByText("직전 거래일 랭킹이 쌓이면 변동이 표시됩니다.")).toBeVisible();
+  const changeFilter = page.getByLabel("랭킹 변동");
+  await changeFilter.selectOption("up");
+  await expect(page).toHaveURL(/change=up/);
+  await changeFilter.selectOption("all");
+  await expect(page).not.toHaveURL(/change=up/);
 
   await page.getByRole("button", { name: "회원가입" }).click();
   const registerDialog = page.getByRole("dialog", { name: "회원가입" });
@@ -89,6 +95,21 @@ test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심
   await loginDialog.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page.getByText(testEmail)).toBeVisible();
 
+  await page.getByLabel("테스트전자 비교 선택").check();
+  await page.getByLabel("테스트메모리 비교 선택").check();
+  const compareButton = page.getByRole("button", { name: "비교하기 (2/2)" });
+  await expect(compareButton).toBeEnabled();
+  await compareButton.click();
+  await expect(page).toHaveURL(/\/compare\?codes=/);
+  await expect(page.getByRole("heading", { name: "2종목 비교" })).toBeVisible();
+  await expect(page.getByText("테스트전자").first()).toBeVisible();
+  await expect(page.getByText("테스트메모리").first()).toBeVisible();
+  await expect(page.getByText("품질 점수").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "랭킹에서 다시 선택" })).toBeVisible();
+  await page.getByRole("link", { name: "테스트전자" }).first().click();
+  await expect(page).toHaveURL(/\/stocks\/005930$/);
+  await page.goto("/");
+
   await page.getByRole("link", { name: "테스트전자" }).click();
   await expect(page.getByRole("heading", { name: "테스트전자" })).toBeVisible();
   await page.getByRole("button", { name: "☆ 관심 종목 추가" }).click();
@@ -100,6 +121,33 @@ test("회원가입부터 설정 저장, 관심 종목, 로그아웃까지 핵심
   await expect(page.getByText("테스트전자").first()).toBeVisible();
 
   await page.goto("/");
+  await page.getByLabel("회사명·종목코드 검색").fill("테스트전자");
+  await page.getByLabel("등급").selectOption("우수");
+  await page.getByLabel("랭킹 변동").selectOption("all");
+  await page.getByRole("button", { name: "조건 저장" }).click();
+  const savedScreenDialog = page.getByRole("dialog", { name: "현재 조건 저장" });
+  await savedScreenDialog.getByLabel("조건 이름").fill("E2E 상승 우수");
+  const saveScreenRequest = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/v1/users/me/saved-screens/"
+    && response.request().method() === "POST",
+  );
+  await savedScreenDialog.getByRole("button", { name: "저장", exact: true }).click();
+  await expectSafeApiSuccess(await saveScreenRequest);
+  await expect(page.getByText("조건을 저장했습니다.")).toBeVisible();
+  await page.getByLabel("회사명·종목코드 검색").fill("테스트메모리");
+  await page.getByLabel("등급").selectOption("all");
+  await page.getByRole("button", { name: "E2E 상승 우수", exact: true }).click();
+  await expect(page.getByLabel("회사명·종목코드 검색")).toHaveValue("테스트전자");
+  await expect(page.getByLabel("등급")).toHaveValue("우수");
+  await expect(page).toHaveURL(/q=%ED%85%8C%EC%8A%A4%ED%8A%B8%EC%A0%84%EC%9E%90/);
+  const deleteScreenRequest = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.includes("/api/v1/users/me/saved-screens/")
+    && response.request().method() === "DELETE",
+  );
+  await page.getByRole("button", { name: "E2E 상승 우수 저장 조건 삭제" }).click();
+  await expectSafeApiSuccess(await deleteScreenRequest);
+  await expect(page.getByText("저장한 조건을 삭제했습니다.")).toBeVisible();
+
   await page.getByRole("button", { name: "전략 설정" }).click();
   const strategyDialog = page.getByRole("dialog", { name: "랭킹 전략 설정" });
   await strategyDialog.getByLabel("품질 비중").fill("50");

@@ -10,10 +10,20 @@ def get_latest_rankings() -> list[dict]:
     db = SessionLocal()
 
     try:
+        has_ranking_snapshots = (
+            select(RankingSnapshot.id)
+            .where(RankingSnapshot.metric_sync_run_id == MetricSyncRun.id)
+            .exists()
+        )
         latest_run = db.scalar(
             select(MetricSyncRun)
-            .where(MetricSyncRun.status == "success")
+            .where(
+                MetricSyncRun.status == "success",
+                MetricSyncRun.krx_market_date.is_not(None),
+                has_ranking_snapshots,
+            )
             .order_by(
+                desc(MetricSyncRun.krx_market_date),
                 desc(MetricSyncRun.finished_at),
                 desc(MetricSyncRun.id),
             )
@@ -21,6 +31,22 @@ def get_latest_rankings() -> list[dict]:
         )
 
         if latest_run is not None:
+            previous_run = db.scalar(
+                select(MetricSyncRun)
+                .where(
+                    MetricSyncRun.status == "success",
+                    MetricSyncRun.krx_market_date < latest_run.krx_market_date,
+                    has_ranking_snapshots,
+                )
+                .order_by(desc(MetricSyncRun.krx_market_date), desc(MetricSyncRun.finished_at), desc(MetricSyncRun.id))
+                .limit(1)
+            )
+            previous_snapshots = {}
+            if previous_run is not None:
+                previous_snapshots = {
+                    snapshot.stock_code: snapshot
+                    for snapshot in db.scalars(select(RankingSnapshot).where(RankingSnapshot.metric_sync_run_id == previous_run.id)).all()
+                }
             records = db.execute(
                 select(RankingSnapshot, StockMetric, Stock.company)
                 .join(
@@ -38,8 +64,13 @@ def get_latest_rankings() -> list[dict]:
                 .order_by(RankingSnapshot.rank)
             ).all()
 
-            return [
-                add_ranking_interpretation(
+            rankings = []
+            for snapshot, metric, company in records:
+                previous = previous_snapshots.get(snapshot.stock_code)
+                rank_change = previous.rank - snapshot.rank if previous else None
+                score_change = snapshot.total_score - previous.total_score if previous else None
+                change_status = "unavailable" if previous_run is None else ("new" if previous is None else ("up" if rank_change > 0 else "down" if rank_change < 0 else "same"))
+                rankings.append(add_ranking_interpretation(
                     {
                         "company": company or f"종목코드 {metric.stock_code}",
                         "stock_code": metric.stock_code,
@@ -52,10 +83,15 @@ def get_latest_rankings() -> list[dict]:
                         "momentum_component": snapshot.momentum_score,
                         "total_score": snapshot.total_score,
                         "rank": snapshot.rank,
+                        "previous_rank": previous.rank if previous else None,
+                        "rank_change": rank_change,
+                        "previous_total_score": previous.total_score if previous else None,
+                        "score_change": score_change,
+                        "change_status": change_status,
+                        "comparison_snapshot_date": previous_run.krx_market_date.isoformat() if previous_run else None,
                     }
-                )
-                for snapshot, metric, company in records
-            ]
+                ))
+            return rankings
 
         # Legacy fallback remains available until the first successful atomic run.
         latest_date = db.scalar(
@@ -86,8 +122,20 @@ def get_latest_rankings() -> list[dict]:
             for metric, company in records
         ]
 
+        # Legacy metrics have no successful snapshot history to compare.  Keep
+        # the response shape stable while explicitly declining to infer change.
         return [
-            add_ranking_interpretation(ranking)
+            add_ranking_interpretation(
+                {
+                    **ranking,
+                    "previous_rank": None,
+                    "rank_change": None,
+                    "previous_total_score": None,
+                    "score_change": None,
+                    "change_status": "unavailable",
+                    "comparison_snapshot_date": None,
+                }
+            )
             for ranking in calculate_rankings(metrics)
         ]
 

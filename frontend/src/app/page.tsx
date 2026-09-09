@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { AuthPanel, type AuthUser } from "@/components/auth-panel";
 import {
@@ -35,10 +36,37 @@ type Ranking = {
   strongest_factor: string | null;
   weakest_factor: string | null;
   risk_warnings: string[];
+  previous_rank?: number | null;
+  rank_change?: number | null;
+  previous_total_score?: number | null;
+  score_change?: number | null;
+  change_status?: "up" | "down" | "same" | "new" | "unavailable";
+  comparison_snapshot_date?: string | null;
 };
 
 type GradeFilter = "all" | Ranking["score_grade"];
 type RiskFilter = "all" | "has_warning" | "no_warning";
+type ChangeFilter = "all" | "up" | "down" | "new";
+type SortMode = "total" | "quality" | "value" | "momentum";
+type SortDirection = "asc" | "desc";
+
+type SavedScreenFilters = {
+  q: string;
+  grade: GradeFilter;
+  risk: RiskFilter;
+  min_score: number;
+  change: ChangeFilter;
+  favorites_only: boolean;
+  sort_mode: SortMode;
+  sort_direction: SortDirection;
+  use_personal_strategy: boolean;
+};
+
+type SavedScreen = {
+  id: number;
+  name: string;
+  filters: SavedScreenFilters;
+};
 
 const GRADE_FILTERS: Array<{ value: GradeFilter; label: string }> = [
   { value: "all", label: "전체" },
@@ -50,12 +78,25 @@ const GRADE_FILTERS: Array<{ value: GradeFilter; label: string }> = [
 
 function getQueryFilters() {
   if (typeof window === "undefined") {
-    return { searchTerm: "", grade: "all" as GradeFilter, risk: "all" as RiskFilter, minimumScore: 0 };
+    return {
+      searchTerm: "",
+      grade: "all" as GradeFilter,
+      risk: "all" as RiskFilter,
+      change: "all" as ChangeFilter,
+      minimumScore: 0,
+      favoritesOnly: false,
+      sortMode: "total" as SortMode,
+      sortDirection: "desc" as SortDirection,
+      usePersonalStrategy: true,
+    };
   }
 
   const params = new URLSearchParams(window.location.search);
   const grade = params.get("grade");
   const risk = params.get("risk");
+  const change = params.get("change");
+  const sort = params.get("sort");
+  const direction = params.get("direction");
   const parsedMinimumScore = Number(params.get("min_score"));
 
   return {
@@ -66,9 +107,18 @@ function getQueryFilters() {
     risk: risk === "has_warning" || risk === "no_warning"
       ? risk
       : "all" as RiskFilter,
+    change: change === "up" || change === "down" || change === "new"
+      ? change
+      : "all" as ChangeFilter,
     minimumScore: Number.isFinite(parsedMinimumScore)
       ? Math.min(100, Math.max(0, parsedMinimumScore))
       : 0,
+    favoritesOnly: params.get("favorites_only") === "1",
+    sortMode: sort === "quality" || sort === "value" || sort === "momentum"
+      ? sort
+      : "total" as SortMode,
+    sortDirection: direction === "asc" ? "asc" as SortDirection : "desc" as SortDirection,
+    usePersonalStrategy: params.get("personal_strategy") !== "0",
   };
 }
 
@@ -133,6 +183,7 @@ function getPersonalizedScore(ranking: Ranking, strategy: RankingStrategy) {
 }
 
 export default function Home() {
+  const router = useRouter();
   const [rankings, setRankings] = useState<Ranking[]>([]);
   const [disclosures, setDisclosures] = useState<Disclosure[]>([]);
   const [dataStatus, setDataStatus] = useState<DataStatus | null>(null);
@@ -140,11 +191,14 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState("");
   const [showAllRankings, setShowAllRankings] = useState(false);
-  const [sortMode, setSortMode] = useState<
-  "total" | "quality" | "value" | "momentum"
->("total");
+  const [sortMode, setSortMode] = useState<SortMode>(() => getQueryFilters().sortMode);
+  const [sortDirection, setSortDirection] = useState<SortDirection>(
+    () => getQueryFilters().sortDirection,
+  );
   const [favoriteCodes, setFavoriteCodes] = useState<string[]>([]);
-  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(
+    () => getQueryFilters().favoritesOnly,
+  );
   const [user, setUser] = useState<AuthUser | null>(null);
   const [strategy, setStrategy] = useState<RankingStrategy>(DEFAULT_STRATEGY);
   const [strategyError, setStrategyError] = useState("");
@@ -159,9 +213,24 @@ export default function Home() {
   const [riskFilter, setRiskFilter] = useState<RiskFilter>(
     () => getQueryFilters().risk,
   );
+  const [changeFilter, setChangeFilter] = useState<ChangeFilter>(
+    () => getQueryFilters().change,
+  );
   const [minimumScore, setMinimumScore] = useState(
     () => getQueryFilters().minimumScore,
   );
+  const [usePersonalStrategy, setUsePersonalStrategy] = useState(
+    () => getQueryFilters().usePersonalStrategy,
+  );
+  const [compareCodes, setCompareCodes] = useState<string[]>([]);
+  const [compareMessage, setCompareMessage] = useState("");
+  const [savedScreens, setSavedScreens] = useState<SavedScreen[]>([]);
+  const [isSaveScreenOpen, setIsSaveScreenOpen] = useState(false);
+  const [savedScreenName, setSavedScreenName] = useState("");
+  const [savedScreenMessage, setSavedScreenMessage] = useState("");
+  const [isSavingScreen, setIsSavingScreen] = useState(false);
+  const [deletingScreenId, setDeletingScreenId] = useState<number | null>(null);
+  const savedScreenNameRef = useRef<HTMLInputElement>(null);
 
 
 
@@ -232,6 +301,59 @@ export default function Home() {
     void loadStrategy();
   }, [user]);
 
+  const currentSavedScreenFilters = useCallback((): SavedScreenFilters => ({
+    q: searchTerm.trim(),
+    grade: gradeFilter,
+    risk: riskFilter,
+    min_score: minimumScore,
+    change: changeFilter,
+    favorites_only: showFavoritesOnly,
+    sort_mode: sortMode,
+    sort_direction: sortDirection,
+    use_personal_strategy: usePersonalStrategy,
+  }), [
+    changeFilter,
+    gradeFilter,
+    minimumScore,
+    riskFilter,
+    searchTerm,
+    showFavoritesOnly,
+    sortDirection,
+    sortMode,
+    usePersonalStrategy,
+  ]);
+
+  const loadSavedScreens = useCallback(async () => {
+    if (!user) return;
+    try {
+      const response = await apiFetch("/api/v1/users/me/saved-screens/");
+      if (!response.ok) throw new Error(await getApiError(response));
+      const data = await response.json();
+      setSavedScreens(data.saved_screens ?? []);
+    } catch (error) {
+      setSavedScreenMessage(
+        error instanceof Error ? error.message : "저장한 조건을 불러오지 못했습니다.",
+      );
+    }
+  }, [user]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadSavedScreens();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadSavedScreens]);
+
+  useEffect(() => {
+    if (!isSaveScreenOpen) return;
+    savedScreenNameRef.current?.focus();
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && !isSavingScreen) setIsSaveScreenOpen(false);
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [isSaveScreenOpen, isSavingScreen]);
+
   const loadUnreadNotifications = useCallback(async () => {
     if (!user) {
       setUnreadNotificationCount(0);
@@ -300,16 +422,39 @@ export default function Home() {
     } else {
       params.set("risk", riskFilter);
     }
+    if (changeFilter === "all") {
+      params.delete("change");
+    } else {
+      params.set("change", changeFilter);
+    }
     if (minimumScore === 0) {
       params.delete("min_score");
     } else {
       params.set("min_score", String(minimumScore));
     }
+    if (showFavoritesOnly) params.set("favorites_only", "1");
+    else params.delete("favorites_only");
+    if (sortMode === "total") params.delete("sort");
+    else params.set("sort", sortMode);
+    if (sortDirection === "desc") params.delete("direction");
+    else params.set("direction", sortDirection);
+    if (usePersonalStrategy) params.delete("personal_strategy");
+    else params.set("personal_strategy", "0");
 
     const query = params.toString();
     const path = window.location.pathname;
     window.history.replaceState(null, "", query ? `${path}?${query}` : path);
-  }, [gradeFilter, minimumScore, riskFilter, searchTerm]);
+  }, [
+    changeFilter,
+    gradeFilter,
+    minimumScore,
+    riskFilter,
+    searchTerm,
+    showFavoritesOnly,
+    sortDirection,
+    sortMode,
+    usePersonalStrategy,
+  ]);
 
   useEffect(() => {
     if (!user) {
@@ -391,12 +536,19 @@ export default function Home() {
     const hasWarning = ranking.risk_warnings.length > 0;
     const matchesRisk = riskFilter === "all" ||
       (riskFilter === "has_warning" ? hasWarning : !hasWarning);
+    const matchesChange = changeFilter === "all" || ranking.change_status === changeFilter;
 
-    return matchesSearch && matchesGrade && matchesRisk && ranking.total_score >= minimumScore;
+    return matchesSearch && matchesGrade && matchesRisk && matchesChange && ranking.total_score >= minimumScore;
   });
   const sortedRankings = [...filteredRankings].sort((first, second) => {
   if (sortMode === "total") {
-    return getPersonalizedScore(second, strategy) - getPersonalizedScore(first, strategy);
+    const firstScore = usePersonalStrategy
+      ? getPersonalizedScore(first, strategy)
+      : first.total_score;
+    const secondScore = usePersonalStrategy
+      ? getPersonalizedScore(second, strategy)
+      : second.total_score;
+    return sortDirection === "desc" ? secondScore - firstScore : firstScore - secondScore;
   }
 
   const scoreByMode = {
@@ -410,8 +562,11 @@ export default function Home() {
   const firstScore = first[scoreName] ?? -1;
   const secondScore = second[scoreName] ?? -1;
 
-  return secondScore - firstScore;
+  return sortDirection === "desc" ? secondScore - firstScore : firstScore - secondScore;
   });
+  const comparisonSnapshotDate = rankings.find(
+    (ranking) => ranking.comparison_snapshot_date,
+  )?.comparison_snapshot_date ?? null;
 
   const visibleRankings = showAllRankings
     ? sortedRankings
@@ -421,8 +576,12 @@ export default function Home() {
     setSearchTerm("");
     setGradeFilter("all");
     setRiskFilter("all");
+    setChangeFilter("all");
     setMinimumScore(0);
     setShowFavoritesOnly(false);
+    setSortMode("total");
+    setSortDirection("desc");
+    setUsePersonalStrategy(true);
     setShowAllRankings(false);
   }
 
@@ -432,6 +591,88 @@ export default function Home() {
       Number.isFinite(nextScore) ? Math.min(100, Math.max(0, nextScore)) : 0,
     );
     setShowAllRankings(false);
+  }
+
+  function toggleCompare(stockCode: string) {
+    setCompareMessage("");
+    setCompareCodes((codes) => {
+      if (codes.includes(stockCode)) return codes.filter((code) => code !== stockCode);
+      if (codes.length >= 2) { setCompareMessage("최대 2개 종목까지 비교할 수 있습니다."); return codes; }
+      return [...codes, stockCode];
+    });
+  }
+
+  function applySavedScreen(filters: SavedScreenFilters) {
+    setSearchTerm(filters.q);
+    setGradeFilter(filters.grade);
+    setRiskFilter(filters.risk);
+    setMinimumScore(filters.min_score);
+    setChangeFilter(filters.change);
+    setShowFavoritesOnly(filters.favorites_only);
+    setSortMode(filters.sort_mode);
+    setSortDirection(filters.sort_direction);
+    setUsePersonalStrategy(filters.use_personal_strategy);
+    setShowAllRankings(false);
+    setCompareCodes([]);
+    setCompareMessage("");
+    setSavedScreenMessage("저장한 조건을 적용했습니다.");
+  }
+
+  function openSaveScreenModal() {
+    if (!user) {
+      setSavedScreenMessage("조건 저장은 로그인 후 사용할 수 있습니다.");
+      return;
+    }
+    setSavedScreenName("");
+    setSavedScreenMessage("");
+    setIsSaveScreenOpen(true);
+  }
+
+  async function saveCurrentScreen() {
+    const name = savedScreenName.trim();
+    if (!name) {
+      setSavedScreenMessage("저장 조건 이름을 입력해 주세요.");
+      return;
+    }
+    setIsSavingScreen(true);
+    setSavedScreenMessage("");
+    try {
+      const response = await apiFetch("/api/v1/users/me/saved-screens/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, filters: currentSavedScreenFilters() }),
+      });
+      if (!response.ok) throw new Error(await getApiError(response));
+      const saved = await response.json();
+      setSavedScreens((screens) => [saved, ...screens]);
+      setIsSaveScreenOpen(false);
+      setSavedScreenMessage("조건을 저장했습니다.");
+    } catch (error) {
+      setSavedScreenMessage(
+        error instanceof Error ? error.message : "조건을 저장하지 못했습니다.",
+      );
+    } finally {
+      setIsSavingScreen(false);
+    }
+  }
+
+  async function deleteSavedScreen(screenId: number) {
+    setDeletingScreenId(screenId);
+    setSavedScreenMessage("");
+    try {
+      const response = await apiFetch(`/api/v1/users/me/saved-screens/${screenId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) throw new Error(await getApiError(response));
+      setSavedScreens((screens) => screens.filter((screen) => screen.id !== screenId));
+      setSavedScreenMessage("저장한 조건을 삭제했습니다.");
+    } catch (error) {
+      setSavedScreenMessage(
+        error instanceof Error ? error.message : "저장한 조건을 삭제하지 못했습니다.",
+      );
+    } finally {
+      setDeletingScreenId(null);
+    }
   }
 
   function scrollToDashboardSection(id: string, focusSelector?: string) {
@@ -459,7 +700,7 @@ export default function Home() {
     const rows = sortedRankings.map((ranking, index) => [
       sortMode === "total" ? index + 1 : ranking.rank ?? index + 1,
       ranking.company, ranking.stock_code,
-      getPersonalizedScore(ranking, strategy).toFixed(1), ranking.score_grade,
+      (usePersonalStrategy ? getPersonalizedScore(ranking, strategy) : ranking.total_score).toFixed(1), ranking.score_grade,
       ranking.quality_score, ranking.value_score, ranking.momentum_component,
       ranking.roe, ranking.per, ranking.pbr, ranking.momentum_score,
       ranking.strongest_factor, ranking.weakest_factor, ranking.risk_warnings.join(" · "),
@@ -662,6 +903,14 @@ export default function Home() {
             <p className="mt-1 text-xs text-slate-500">
               아래 점수와 주의 문구는 데이터 해석 보조 정보이며, 투자 추천 또는 매수·매도 지시가 아닙니다.
             </p>
+            <p className="mt-2 text-sm text-slate-300">
+              직전 거래일 대비 변동{comparisonSnapshotDate ? ` · 비교 기준일 ${formatCalendarDate(comparisonSnapshotDate)}` : ""}
+            </p>
+            {!comparisonSnapshotDate && (
+              <p className="mt-1 text-xs text-slate-500">
+                직전 거래일 랭킹이 쌓이면 변동이 표시됩니다.
+              </p>
+            )}
             <p className="mt-2 text-sm text-violet-200">
               {user
                 ? "개인 설정이 총점 정렬과 개인화 순위에 적용되고 있습니다."
@@ -743,6 +992,23 @@ export default function Home() {
               </label>
 
               <label className="text-sm font-bold text-slate-300">
+                랭킹 변동
+                <select
+                  value={changeFilter}
+                  onChange={(event) => {
+                    setChangeFilter(event.target.value as ChangeFilter);
+                    setShowAllRankings(false);
+                  }}
+                  className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-normal text-slate-100 outline-none focus:border-cyan-400"
+                >
+                  <option value="all">변동 전체</option>
+                  <option value="up">상승</option>
+                  <option value="down">하락</option>
+                  <option value="new">신규</option>
+                </select>
+              </label>
+
+              <label className="text-sm font-bold text-slate-300">
                 최소 총점 (0~100)
                 <input
                   type="number"
@@ -755,9 +1021,52 @@ export default function Home() {
                 />
               </label>
             </div>
+            <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/30 p-3">
+              <button
+                type="button"
+                onClick={openSaveScreenModal}
+                className="rounded-lg border border-cyan-400/60 px-3 py-2 text-sm font-bold text-cyan-300 transition hover:bg-cyan-400/10"
+              >
+                조건 저장
+              </button>
+              {user ? (
+                savedScreens.length > 0 ? (
+                  <div aria-label="저장한 조건" className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-slate-300">저장한 조건</span>
+                    {savedScreens.map((screen) => (
+                      <span key={screen.id} className="inline-flex items-center rounded-lg border border-slate-700">
+                        <button
+                          type="button"
+                          onClick={() => applySavedScreen(screen.filters)}
+                          className="px-2 py-1.5 text-sm text-slate-200 transition hover:text-cyan-300"
+                        >
+                          {screen.name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteSavedScreen(screen.id)}
+                          disabled={deletingScreenId === screen.id}
+                          aria-label={`${screen.name} 저장 조건 삭제`}
+                          className="border-l border-slate-700 px-2 py-1.5 text-sm text-slate-400 transition hover:text-rose-300 disabled:opacity-50"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : <p className="text-sm text-slate-400">저장한 조건이 없습니다.</p>
+              ) : <p className="text-sm text-amber-200">로그인 후 현재 조건을 이름으로 저장할 수 있습니다.</p>}
+            </div>
+            {savedScreenMessage && (
+              <p role={savedScreenMessage.includes("못") || savedScreenMessage.includes("입력") || savedScreenMessage.includes("로그인") ? "alert" : "status"} className="mt-2 text-sm text-slate-300">
+                {savedScreenMessage}
+              </p>
+            )}
             <div id="data-status" tabIndex={-1} className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
               <p className="font-bold text-cyan-300">조건에 맞는 종목 {sortedRankings.length}개</p>
               <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => router.push(`/compare?codes=${compareCodes.join(",")}`)} disabled={compareCodes.length !== 2} className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">비교하기 ({compareCodes.length}/2)</button>
+              <button type="button" onClick={() => { setCompareCodes([]); setCompareMessage(""); }} disabled={compareCodes.length === 0} className="rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">선택 초기화</button>
               <button type="button" onClick={downloadRankingsCsv} disabled={sortedRankings.length === 0} title={sortedRankings.length === 0 ? "조건에 맞는 종목이 없어 다운로드할 수 없습니다." : "현재 스크리너 전체 결과 다운로드"} className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">CSV 다운로드</button>
               <button
                 type="button"
@@ -768,7 +1077,8 @@ export default function Home() {
               </button>
               </div>
             </div>
-            <div className="mt-5 flex flex-wrap gap-2">
+            {compareMessage && <p role="alert" className="mt-2 text-sm text-amber-200">{compareMessage}</p>}
+<div className="mt-5 flex flex-wrap gap-2">
   <button
     type="button"
     onClick={() => setSortMode("total")}
@@ -816,6 +1126,21 @@ export default function Home() {
   >
     모멘텀
   </button>
+  <button
+    type="button"
+    onClick={() => setSortDirection((direction) => direction === "desc" ? "asc" : "desc")}
+    className="rounded-full border border-slate-700 px-4 py-2 text-sm font-bold text-slate-300 transition hover:border-cyan-400"
+  >
+    {sortDirection === "desc" ? "높은 점수 우선" : "낮은 점수 우선"}
+  </button>
+  <label className="flex items-center gap-2 rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-300">
+    <input
+      type="checkbox"
+      checked={usePersonalStrategy}
+      onChange={(event) => setUsePersonalStrategy(event.target.checked)}
+    />
+    개인 전략 정렬 사용
+  </label>
 </div>
           </div>
 
@@ -840,17 +1165,25 @@ export default function Home() {
             </div>
           ) : (
             visibleRankings.map((ranking, index) => {
-              const personalizedScore = getPersonalizedScore(ranking, strategy);
+              const displayedTotalScore = usePersonalStrategy
+                ? getPersonalizedScore(ranking, strategy)
+                : ranking.total_score;
 
               return (
               <div
                 key={ranking.company}
                 className="flex items-center justify-between border-b border-slate-800 p-6 last:border-b-0"
               >
+                <label className="mr-3 flex shrink-0 items-center gap-2 text-xs font-bold text-slate-400"><input type="checkbox" checked={compareCodes.includes(ranking.stock_code)} onChange={() => toggleCompare(ranking.stock_code)} aria-label={`${ranking.company} 비교 선택`} />비교 선택</label>
                 <div className="flex items-center gap-6">
                   <span className="text-2xl font-bold text-cyan-400">
                     {sortMode === "total" ? index + 1 : ranking.rank ?? index + 1}
                   </span>
+                  {ranking.change_status === "up" && <span className="text-xs font-bold text-emerald-300">▲ {ranking.rank_change}</span>}
+                  {ranking.change_status === "down" && <span className="text-xs font-bold text-rose-300">▼ {Math.abs(ranking.rank_change ?? 0)}</span>}
+                  {ranking.change_status === "same" && <span className="text-xs text-slate-400">—</span>}
+                  {ranking.change_status === "new" && <span className="text-xs font-bold text-cyan-300">신규</span>}
+                  {ranking.change_status === "unavailable" && <span className="text-xs text-slate-500">비교 이력 없음</span>}
                   <div>
                     <div className="flex items-center gap-2">
   <Link
@@ -878,7 +1211,8 @@ export default function Home() {
   ROE {ranking.roe ?? "-"} · PER {ranking.per ?? "-"} · PBR{" "}
   {ranking.pbr ?? "-"} · 6개월 모멘텀{" "}
   {ranking.momentum_score ?? "-"}%
-</p>
+                    </p>
+                    {ranking.score_change !== null && ranking.score_change !== undefined && <p className="mt-1 text-xs text-slate-400">총점 변화 {ranking.score_change >= 0 ? "+" : ""}{ranking.score_change.toFixed(1)}점</p>}
 
 <div className="mt-3 flex flex-wrap gap-2 text-xs">
   <span className={`rounded-full border px-2 py-1 font-bold ${gradeClassName(ranking.score_grade)}`}>
@@ -942,7 +1276,7 @@ export default function Home() {
                 </div>
                 <p className="text-xl font-bold text-cyan-300">
                   {sortMode === "total"
-                    ? `${personalizedScore.toFixed(1)}점`
+                    ? `${displayedTotalScore.toFixed(1)}점`
                     : `${ranking.total_score.toFixed(1)}점`}
                 </p>
               </div>
@@ -965,6 +1299,33 @@ export default function Home() {
           )}
 
         </section>
+
+        {isSaveScreenOpen && (
+          <div
+            role="presentation"
+            onClick={(event) => {
+              if (event.target === event.currentTarget && !isSavingScreen) setIsSaveScreenOpen(false);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"
+          >
+            <section role="dialog" aria-modal="true" aria-labelledby="saved-screen-title" className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+              <div className="flex items-center justify-between gap-3">
+                <h2 id="saved-screen-title" className="text-xl font-bold">현재 조건 저장</h2>
+                <button type="button" onClick={() => setIsSaveScreenOpen(false)} disabled={isSavingScreen} aria-label="조건 저장 모달 닫기" className="text-xl text-slate-400 hover:text-slate-100 disabled:opacity-50">×</button>
+              </div>
+              <p className="mt-2 text-sm text-slate-400">검색·필터·정렬 조건만 저장합니다. 비교 선택과 전략 가중치는 저장하지 않습니다.</p>
+              <label className="mt-5 block text-sm font-bold text-slate-200">
+                조건 이름
+                <input ref={savedScreenNameRef} value={savedScreenName} onChange={(event) => setSavedScreenName(event.target.value)} maxLength={40} placeholder="예: 상승 우수 종목" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-normal text-slate-100 outline-none focus:border-cyan-400" />
+              </label>
+              {savedScreenMessage && <p role="alert" className="mt-3 text-sm text-amber-200">{savedScreenMessage}</p>}
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" onClick={() => setIsSaveScreenOpen(false)} disabled={isSavingScreen} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">취소</button>
+                <button type="button" onClick={() => void saveCurrentScreen()} disabled={isSavingScreen} className="rounded-lg bg-cyan-400 px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">{isSavingScreen ? "저장 중..." : "저장"}</button>
+              </div>
+            </section>
+          </div>
+        )}
 
         <section className="dashboard-disclosures overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
           <div className="border-b border-slate-800 p-6">

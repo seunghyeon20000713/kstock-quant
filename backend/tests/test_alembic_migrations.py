@@ -12,7 +12,7 @@ from models import Base, Stock
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-HEAD_REVISION = "20260909_0002"
+HEAD_REVISION = "20260909_0003"
 
 
 def alembic_config(database_url: str) -> Config:

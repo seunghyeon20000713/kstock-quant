@@ -38,6 +38,7 @@ from user_repository import (
 from favorite_router import router as favorite_router
 from notification_router import router as notification_router
 from strategy_router import router as strategy_router
+from saved_screen_router import router as saved_screen_router
 from models import User
 
 class RegisterRequest(BaseModel):
@@ -57,6 +58,7 @@ app.add_middleware(
 app.include_router(favorite_router)
 app.include_router(notification_router)
 app.include_router(strategy_router)
+app.include_router(saved_screen_router)
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
