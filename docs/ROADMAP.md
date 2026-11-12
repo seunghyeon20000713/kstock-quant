@@ -4,7 +4,7 @@
 
 ## 0단계. 복구 (오늘)
 - [x] WSL 홈(~/kstock-quant)으로 복사, VS Code(WSL)로 열기
-- [ ] GitHub에 새 레포 만들고 push (private 권장, .env 커밋 안 됐는지 확인)
+- [x] GitHub에 새 레포 만들고 push (private, .env 미포함 확인)
 - [x] 백엔드 테스트 실행(62 passed), Docker로 전체 실행, 화면 확인 (2026-11-12)
 
 ## 1단계. 이해하기 (2~3일)
