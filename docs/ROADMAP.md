@@ -17,7 +17,8 @@
 
 ## 2단계. 정리하기 (2~3일)
 - [ ] backend를 api / services / repositories / clients / jobs로 폴더 정리 (테스트 통과 유지)
-- [ ] 루트 main.py 등 불필요 파일 정리, requirements 버전 고정
+- [x] 루트 main.py 등 불필요 파일 정리
+- [ ] requirements 버전 고정
 - [ ] 정리하면서 이해 안 된 부분 understanding.md 보강
 
 ## 3단계. 백테스트 ★ (4~5일)

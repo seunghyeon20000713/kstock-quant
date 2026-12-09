@@ -10,3 +10,8 @@ restore-*.tmp
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
+
+# AI 코딩 도구 로컬 설정 (저장소에는 포함하지 않음)
+CLAUDE.md
+.claude/
+AGENTS.md
